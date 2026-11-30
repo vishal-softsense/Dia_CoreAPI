@@ -7,6 +7,7 @@ namespace Dia_CoreAPI.DTOs.Parcel.Parcel_Reports
         public string? HoldUnHold { get; set; }
         public string? StoneTypes { get; set; }
         public string? Status { get; set; }
+        public bool HideTempMixingLot { get; set; }
         public float BackPer { get; set; }
         public float BackPlusMinus { get; set; }
         public float RatePer { get; set; }

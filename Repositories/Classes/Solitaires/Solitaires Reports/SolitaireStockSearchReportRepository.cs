@@ -122,6 +122,9 @@ namespace Dia_CoreAPI.Repositories.Classes.Solitaires.Solitaires_Reports
                 }
             }
 
+            if (filter.HideLabWeightDiff)
+                where += " And LotNo <> ''LabWeightDiff'' ";
+
             float backPer = filter.BackPer;
             float backPlusMinus = filter.BackPlusMinus;
             float ratePer = filter.RatePer;

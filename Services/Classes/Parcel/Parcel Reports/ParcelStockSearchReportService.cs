@@ -159,6 +159,9 @@ namespace Dia_CoreAPI.Services.Classes.Parcel.Parcel_Reports
                 }
             }
 
+            if (filter.HideTempMixingLot)
+                where += " And LotNo <> 'TempMixingLot' ";
+
             // --- List / Multi-select filters ---
             AddInClause(ref where, "ShapeGroupId",  filter.ShapeGroup);
             AddInClause(ref where, "Shp",           filter.Shape);
