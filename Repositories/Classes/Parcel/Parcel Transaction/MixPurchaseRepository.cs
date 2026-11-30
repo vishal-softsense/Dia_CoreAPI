@@ -128,6 +128,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                 Sieve = MapBasic(itemList.Where(x => x.Type == "Sieve")),
                 ProductType = MapBasic(itemList.Where(x => x.Type == "ProductType")),
                 ItemGroup = MapBasic(itemList.Where(x => x.Type == "ItemGroup")),
+                Lab = MapBasic(itemList.Where(x => x.Type == "LAB")),
                 DefaultCurrencyCode = defaultCurrencyCode
             };
         }
@@ -267,6 +268,9 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
             if (string.IsNullOrWhiteSpace(item.Clarity) && !string.IsNullOrWhiteSpace(item.ClarityId))
                 item.Clarity = item.ClarityId;
 
+            if (string.IsNullOrWhiteSpace(item.LAB) && !string.IsNullOrWhiteSpace(item.CertId))
+                item.LAB = item.CertId;
+
             // Disambiguate Rejection vs Return Carats from legacy TabSalePurTran
             float selection = item.Weight != 0 ? item.Weight : item.Carats;
             float issue = item.IssueCarats != 0 ? item.IssueCarats : selection;
@@ -328,6 +332,9 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
 
             if (string.IsNullOrWhiteSpace(lot.Sieve) && !string.IsNullOrWhiteSpace(lot.SieveId))
                 lot.Sieve = lot.SieveId;
+
+            if (string.IsNullOrWhiteSpace(lot.LAB) && !string.IsNullOrWhiteSpace(lot.CertId))
+                lot.LAB = lot.CertId;
         }
 
         public async Task<List<MixConsignmentRowDto>> GetConsignmentAsync(string? partyCode, string? memoNo, string companyId)

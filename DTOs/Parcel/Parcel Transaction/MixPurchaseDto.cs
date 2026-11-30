@@ -41,6 +41,7 @@ namespace Dia_CoreAPI.DTOs.Parcel.Parcel_Transaction
         public List<BasicDataDto> Sieve { get; set; } = new();
         public List<BasicDataDto> ProductType { get; set; } = new();
         public List<BasicDataDto> ItemGroup { get; set; } = new();
+        public List<BasicDataDto> Lab { get; set; } = new();
         public string? DefaultCurrencyCode { get; set; }
     }
 
@@ -178,6 +179,7 @@ namespace Dia_CoreAPI.DTOs.Parcel.Parcel_Transaction
         public string? OIP { get; set; }
         public string? BIT { get; set; }
         public string? BIS { get; set; }
+        public string? CertId { get; set; }
         public string? LAB { get; set; }
         public string? CertificateNo { get; set; }
         public string? InscriptionText { get; set; }
@@ -271,6 +273,7 @@ namespace Dia_CoreAPI.DTOs.Parcel.Parcel_Transaction
         public string? Symmetry { get; set; }
         public string? FL { get; set; }
         public string? Proportion { get; set; }
+        public string? CertId { get; set; }
         public string? LAB { get; set; }
         public string? CertificateNo { get; set; }
         public float Length { get; set; }
