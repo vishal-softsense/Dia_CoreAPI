@@ -106,6 +106,12 @@ namespace Dia_CoreAPI.Repositories.Classes.Solitaires.Solitaires_Transaction
 
             var list = transactionData.ToList();
 
+            var itemMasterData = await _sqlDataAccess.SelectDataFromSP<StockBasic>(
+                "GetAllMasterDataForItemMaster",
+                new Dictionary<string, object>(),
+                companyId);
+            var itemList = itemMasterData.ToList();
+
             var defaultCurrencyCode = await _sqlDataAccess.ExecuteQuerySingle<string>(
                 "SELECT Value FROM TabSettingMaster WHERE Name = 'DefaultCurrency'",
                 new { },
@@ -117,6 +123,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Solitaires.Solitaires_Transaction
                 SubType = MapBasic(list.Where(x => x.Type == "SubType")),
                 Category = MapBasic(list.Where(x => x.Type == "Category")),
                 CurrencyList = MapBasic(list.Where(x => x.Type == "Currency")),
+                Lab = MapBasic(itemList.Where(x => x.Type == "LAB")),
                 DefaultCurrencyCode = defaultCurrencyCode
             };
         }
@@ -330,6 +337,9 @@ namespace Dia_CoreAPI.Repositories.Classes.Solitaires.Solitaires_Transaction
 
             if (string.IsNullOrWhiteSpace(lot.Clarity) && !string.IsNullOrWhiteSpace(lot.ClarityId))
                 lot.Clarity = lot.ClarityId;
+
+            if (string.IsNullOrWhiteSpace(lot.LAB) && !string.IsNullOrWhiteSpace(lot.CertId))
+                lot.LAB = lot.CertId;
         }
 
         public async Task<List<SolitaireConsignmentRowDto>> GetConsignmentAsync(string? partyCode, string? memoNo, string companyId)
