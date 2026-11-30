@@ -924,6 +924,24 @@ namespace Dia_CoreAPI.Repositories.Classes.Solitaires.Solitaires_Transaction
                 int itemCode = int.TryParse(itemCodeStr, out var ic) ? ic : 0;
 
                 float memoTransCode = im.MemoTransCode != 0 ? im.MemoTransCode : im.MemoTranCode;
+                float saleTranCodeForLink = memoTransCode;
+                if (saleTranCodeForLink == 0 && itemCode > 0)
+                {
+                    using var lookupCmd = new SqlCommand(@"
+                        SELECT TOP 1 t.Code
+                        FROM TabSalePurTran t
+                        INNER JOIN TabSalePur h ON h.Code = t.InvCode AND ISNULL(h.DeleteFlag, 0) <> 1
+                        WHERE t.TrnType = 'SALE'
+                          AND t.ItemCode = @ItemCode
+                          AND ISNULL(t.DeleteFlag, 0) <> 1
+                          AND (@PartyCode = 0 OR h.PartyCode = @PartyCode)
+                        ORDER BY t.Code DESC", conn, trans);
+                    lookupCmd.Parameters.Add(new SqlParameter("@ItemCode", itemCode));
+                    lookupCmd.Parameters.Add(new SqlParameter("@PartyCode", salePur.PartyCode));
+                    var obj = await lookupCmd.ExecuteScalarAsync();
+                    if (obj != null && obj != DBNull.Value)
+                        saleTranCodeForLink = Convert.ToSingle(obj);
+                }
                 float itemWeight = CaratFormatHelper.TruncateFloat(im.Weight, caratFormat);
                 float returnCarats = CaratFormatHelper.TruncateFloat(im.ReturnCarats != 0 ? im.ReturnCarats : im.RtnCarats, caratFormat);
 
@@ -954,7 +972,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Solitaires.Solitaires_Transaction
                     cmd.Parameters.Add(new SqlParameter("@Less2", im.Less2));
                     cmd.Parameters.Add(new SqlParameter("@Less3", im.Less3));
                     cmd.Parameters.Add(new SqlParameter("@CurCode", ctx.CurCode.ToString()));
-                    cmd.Parameters.Add(new SqlParameter("@memotrancode", memoTransCode));
+                    cmd.Parameters.Add(new SqlParameter("@memotrancode", saleTranCodeForLink));
                     cmd.Parameters.Add(new SqlParameter("@StockEffected", stockEffected));
                     cmd.Parameters.Add(new SqlParameter("@ExportDone", false));
                     cmd.Parameters.Add(new SqlParameter("@spcarats", 0f));
