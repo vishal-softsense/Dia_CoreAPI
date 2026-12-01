@@ -56,16 +56,15 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Reports
 
         #region Dropdown
 
-        public async Task<List<BasicDataDto>> GetParcelStockSearchDropdownAsync(string companyId)
+        public Task<List<BasicDataDto>> GetParcelStockSearchDropdownAsync(string companyId)
         {
-            var param = new Dictionary<string, object>();
-
-            var result = await _sqlDataAccess.SelectDataFromSP<BasicDataDto>(
+            return ParcelReportDropdownHelper.LoadMergedDropdownsAsync<BasicDataDto>(
+                _sqlDataAccess,
                 "AllMasterDataForAdminStockSearch",
-                param,
-                companyId);
-
-            return result.ToList();
+                companyId,
+                x => x.Type,
+                x => x.ID,
+                x => x.Name);
         }
 
         #endregion

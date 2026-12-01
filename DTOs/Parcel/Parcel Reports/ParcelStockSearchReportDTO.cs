@@ -86,6 +86,9 @@ namespace Dia_CoreAPI.DTOs.Parcel.Parcel_Reports
         public List<string>? State { get; set; }
         public List<string>? Country { get; set; }
         public List<string>? BoxName { get; set; }
+        public List<string>? Category { get; set; }
+        public List<string>? Instruction { get; set; }
+        public List<string>? ProductType { get; set; }
         public string? GroupBy { get; set; }
     }
 
