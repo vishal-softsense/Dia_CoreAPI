@@ -354,5 +354,15 @@ namespace Dia_CoreAPI.Services.Classes.Parcel.Parcel_Reports
         {
             return await _repository.UpdateBoxAndGroupAsync(dto, companyId);
         }
+
+        public async Task<ParcelStockEmailSettingsDTO> GetEmailSettingsAsync(string companyId)
+        {
+            return await _repository.GetEmailSettingsAsync(companyId);
+        }
+
+        public async Task<bool> SendStockListEmailAsync(SendParcelStockEmailDTO dto, string companyId)
+        {
+            return await _repository.SendStockListEmailAsync(dto, companyId);
+        }
     }
 }

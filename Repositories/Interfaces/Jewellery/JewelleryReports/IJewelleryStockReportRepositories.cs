@@ -10,5 +10,7 @@ namespace Dia_CoreAPI.Repositories.Interfaces.Jewellery.JewelleryReports
         Task<IEnumerable<JewelleryStockSearchResponseDto>> GetJewelleryStockReportAsync(JewelleryStockSearchFilterDto filter, string companyId);
         Task<JewelleryStockDropdownsDto> GetJewelleryStockDropdownsAsync(string companyId);
         Task<IEnumerable<BasicDataDto>> GetStockIdsAsync(string searchText, string companyId);
+        Task<JewelleryStockEmailSettingsDto> GetEmailSettingsAsync(string companyId);
+        Task<bool> SendStockListEmailAsync(SendJewelleryStockEmailDto dto, string companyId);
     }
 }

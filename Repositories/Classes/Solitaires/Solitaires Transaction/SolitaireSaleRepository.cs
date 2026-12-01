@@ -765,13 +765,41 @@ namespace Dia_CoreAPI.Repositories.Classes.Solitaires.Solitaires_Transaction
                 InvNo = header.InvNo,
                 BillNo = header.BillNo,
                 TrnDate = header.TrnDate.HasValue ? header.TrnDate.Value.ToString("MM/dd/yyyy") : null,
+                RoundDate = header.RoundDate.HasValue ? header.RoundDate.Value.ToString("MM/dd/yyyy") : null,
+                DueDate = header.DueDate.HasValue ? header.DueDate.Value.ToString("MM/dd/yyyy") : null,
                 DueDays = header.DueDays,
                 PartyName = header.PartyName,
                 AddressLine1 = header.AddressLine1,
                 AddressLine2 = header.AddressLine2,
                 AddressLine3 = header.AddressLine3,
+                SalesPersons = header.SalesPersons,
+                BrokerName = header.BrokerName,
                 ShipVia = header.ShipVia,
                 Tracking = header.Tracking,
+                Through = header.Through,
+                Mobile = header.Mobile,
+                ContactPerson = header.ContactPerson,
+                CGSTPer = header.CGSTPer,
+                SGSTPer = header.SGSTPer,
+                IGSTPer = header.IGSTPer,
+                CGSTAmount = header.CGSTAmt != 0 ? header.CGSTAmt : header.CGSTAmount,
+                SGSTAmount = header.SGSTAmt != 0 ? header.SGSTAmt : header.SGSTAmount,
+                IGSTAmount = header.IGSTAmt != 0 ? header.IGSTAmt : header.IGSTAmount,
+                PlusMinusAmount = header.PlusMinusAmount != 0 ? header.PlusMinusAmount : header.PlusMinAmount,
+                BaseRate = header.BaseRate,
+                MasterCurrencyRate = header.MasterCurrencyRate != 0 ? header.MasterCurrencyRate : header.MRate,
+                NetAmount = header.NetAmount,
+                FinalAmount = header.FinalAmount != 0 ? header.FinalAmount : header.FinalMamount,
+                StockCurrencyFinalAmount = header.StockCurrencyFinalAmount,
+                MasterCurrencyFinalAmount = header.MasterCurrencyFinalAmount,
+                bnm = header.bnm,
+                BankAccNo = header.BankAccNo,
+                ABARoutingNumber = header.ABARoutingNumber,
+                SwiftCode = header.SwiftCode,
+                ZelleID = header.ZelleID,
+                BankAddress1 = header.BankAddress1,
+                IbanNo = header.IbanNo,
+                CompnyTaxRegisterNumber = header.CompnyTaxRegisterNumber,
                 Items = new List<SolitaireSalePrintItemDto>()
             };
 
@@ -780,7 +808,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Solitaires.Solitaires_Transaction
                 result.Items.Add(new SolitaireSalePrintItemDto
                 {
                     StockNo = dr.LotNo,
-                    Description = dr.ItemName,
+                    Description = !string.IsNullOrWhiteSpace(dr.Description) ? dr.Description : dr.ItemName,
                     Qty = dr.Pcs,
                     Weight = dr.Carats,
                     PricePerCarat = dr.Rate,
@@ -795,7 +823,9 @@ namespace Dia_CoreAPI.Repositories.Classes.Solitaires.Solitaires_Transaction
                     CertId = dr.CertId,
                     CertificateNo = dr.CertificateNo,
                     Rate = dr.Rate,
+                    MRP = dr.MRP,
                     Back = dr.Back,
+                    MemoNo = dr.MemoNo,
                     MasterCurrencyAmount = dr.MasterCurrencyAmount
                 });
             }
@@ -1095,18 +1125,28 @@ namespace Dia_CoreAPI.Repositories.Classes.Solitaires.Solitaires_Transaction
             public string? InvNo { get; set; }
             public string? BillNo { get; set; }
             public DateTime? TrnDate { get; set; }
+            public DateTime? RoundDate { get; set; }
+            public DateTime? DueDate { get; set; }
             public short DueDays { get; set; }
             public string? PartyName { get; set; }
             public string? AddressLine1 { get; set; }
             public string? AddressLine2 { get; set; }
             public string? AddressLine3 { get; set; }
+            public string? SalesPersons { get; set; }
+            public string? BrokerName { get; set; }
             public string? ShipVia { get; set; }
             public string? Tracking { get; set; }
+            public string? Through { get; set; }
+            public string? Mobile { get; set; }
+            public string? ContactPerson { get; set; }
             public string? LotNo { get; set; }
+            public string? MemoNo { get; set; }
             public string? ItemName { get; set; }
+            public string? Description { get; set; }
             public int Pcs { get; set; }
             public double Carats { get; set; }
             public double Rate { get; set; }
+            public double MRP { get; set; }
             public double MasterCurrencyAmount { get; set; }
             public string? ShapeId { get; set; }
             public string? ColorId { get; set; }
@@ -1119,6 +1159,33 @@ namespace Dia_CoreAPI.Repositories.Classes.Solitaires.Solitaires_Transaction
             public string? CertificateNo { get; set; }
             public string? Back { get; set; }
             public double Amount { get; set; }
+            public double CGSTPer { get; set; }
+            public double SGSTPer { get; set; }
+            public double IGSTPer { get; set; }
+            public double CGSTAmount { get; set; }
+            public double SGSTAmount { get; set; }
+            public double IGSTAmount { get; set; }
+            public double CGSTAmt { get; set; }
+            public double SGSTAmt { get; set; }
+            public double IGSTAmt { get; set; }
+            public double PlusMinAmount { get; set; }
+            public double PlusMinusAmount { get; set; }
+            public double BaseRate { get; set; }
+            public double MasterCurrencyRate { get; set; }
+            public double MRate { get; set; }
+            public double NetAmount { get; set; }
+            public double FinalAmount { get; set; }
+            public double FinalMamount { get; set; }
+            public double StockCurrencyFinalAmount { get; set; }
+            public double MasterCurrencyFinalAmount { get; set; }
+            public string? bnm { get; set; }
+            public string? BankAccNo { get; set; }
+            public string? ABARoutingNumber { get; set; }
+            public string? SwiftCode { get; set; }
+            public string? ZelleID { get; set; }
+            public string? BankAddress1 { get; set; }
+            public string? IbanNo { get; set; }
+            public string? CompnyTaxRegisterNumber { get; set; }
         }
 
         private class StatusInvRow
