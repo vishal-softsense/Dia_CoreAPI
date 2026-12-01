@@ -1,5 +1,6 @@
 using Dia_CoreAPI.DataAccess;
 using Dia_CoreAPI.DTOs;
+using Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Reports;
 using Dia_CoreAPI.Repositories.Interfaces.Parcel.Parcel_Reports;
 using System;
 using System.Collections.Generic;
@@ -56,10 +57,13 @@ namespace Dia_CoreAPI.Repositories
 
         public async Task<IEnumerable<BasicDataDto>> GetPurchaseReportDropDownAsync(string companyId)
         {
-            return await _sqlDataAccess.SelectDataFromSP<BasicDataDto>(
+            return await ParcelReportDropdownHelper.LoadMergedDropdownsAsync<BasicDataDto>(
+                _sqlDataAccess,
                 "AllMasterDataForPurchaseReport",
-                new Dictionary<string, object>(),
-                companyId);
+                companyId,
+                x => x.Type,
+                x => x.ID,
+                x => x.Name);
         }
 
         public async Task<IEnumerable<BasicDataDto>> GetParcelLotNoListAsync(string searchby, string companyId)
