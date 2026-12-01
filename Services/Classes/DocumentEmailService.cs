@@ -68,6 +68,7 @@ namespace Dia_CoreAPI.Services.Classes
             public int AmountDecimals { get; set; } = 2;
             public string MixMemoPrintFormat { get; set; } = string.Empty;
             public string ParcelMemoPrintFormat { get; set; } = string.Empty;
+            public string MixSalePrintFormat { get; set; } = string.Empty;
             public string ParcelSalePrintFormat { get; set; } = string.Empty;
             public string SolitaireMemoPrintFormat { get; set; } = string.Empty;
             public string SolitaireSalePrintFormat { get; set; } = string.Empty;
@@ -159,6 +160,8 @@ WHERE ISNULL(Active, 1) = 1
                   'MemoConditions', 'SaleConditions', 'Information',
                   'ParcelCaratFormat', 'SolitaireCaratFormat', 'CaratFormatNew',
                   'DecimalinInvoiceAmount', 'DEFAULT MIX MEMO PRINT FORMAT', 'DEFAULT MEMO PRINT FORMAT PARCEL',
+                  'DEFAULT MIX SALE PRINT FORMAT',
+                  'DEFAULT SALE INVOICE  PRINT FORMAT PARCEL', 'DEFAULT SALE INVOICE PRINT FORMAT PARCEL')
                   'DEFAULT SALE INVOICE  PRINT FORMAT PARCEL', 'DEFAULT SALE INVOICE PRINT FORMAT PARCEL',
                   'DEFAULT MEMO PRINT FORMAT SOLITAIRE',
                   'DEFAULT SALE INVOICE  PRINT FORMAT SOLITAIRE', 'DEFAULT SALE INVOICE PRINT FORMAT SOLITAIRE')
@@ -236,6 +239,7 @@ WHERE ISNULL(Active, 1) = 1
                 settings.AmountDecimals = decAmt;
             settings.MixMemoPrintFormat = Get("DEFAULT MIX MEMO PRINT FORMAT");
             settings.ParcelMemoPrintFormat = Get("DEFAULT MEMO PRINT FORMAT PARCEL");
+            settings.MixSalePrintFormat = Get("DEFAULT MIX SALE PRINT FORMAT");
             settings.ParcelSalePrintFormat = Get("DEFAULT SALE INVOICE  PRINT FORMAT PARCEL", "DEFAULT SALE INVOICE PRINT FORMAT PARCEL");
             settings.SolitaireMemoPrintFormat = Get("DEFAULT MEMO PRINT FORMAT SOLITAIRE");
             settings.SolitaireSalePrintFormat = Get("DEFAULT SALE INVOICE  PRINT FORMAT SOLITAIRE", "DEFAULT SALE INVOICE PRINT FORMAT SOLITAIRE");

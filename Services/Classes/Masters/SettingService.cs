@@ -218,6 +218,9 @@ namespace Dia_CoreAPI.Services.Classes.Masters
                 case "DEFAULT MIX MEMO PRINT FORMAT":
                     type = "MixMemo";
                     break;
+                case "DEFAULT MIX SALE PRINT FORMAT":
+                    type = "MixSale";
+                    break;
             }
 
             return await _settingRepository.GetInvoicePathAsync($"AND Type = ''{type}'' AND FormateName = ''{value}''", companyId);
