@@ -55,6 +55,7 @@ namespace Dia_CoreAPI.Services.Classes
             public int AmountDecimals { get; set; } = 2;
             public string MixMemoPrintFormat { get; set; } = string.Empty;
             public string ParcelMemoPrintFormat { get; set; } = string.Empty;
+            public string MixSalePrintFormat { get; set; } = string.Empty;
             public string ParcelSalePrintFormat { get; set; } = string.Empty;
         }
 
@@ -128,6 +129,7 @@ WHERE ISNULL(Active, 1) = 1
                   'CompanyTeleph', 'CompanyEmail', 'Comapnylogo', 'CompanyLoginLogo', 'CompanyFooter', 'Footer',
                   'MemoConditions', 'SaleConditions', 'Information', 'ParcelCaratFormat', 'CaratFormatNew',
                   'DecimalinInvoiceAmount', 'DEFAULT MIX MEMO PRINT FORMAT', 'DEFAULT MEMO PRINT FORMAT PARCEL',
+                  'DEFAULT MIX SALE PRINT FORMAT',
                   'DEFAULT SALE INVOICE  PRINT FORMAT PARCEL', 'DEFAULT SALE INVOICE PRINT FORMAT PARCEL')
   )";
 
@@ -191,6 +193,7 @@ WHERE ISNULL(Active, 1) = 1
                 settings.AmountDecimals = decAmt;
             settings.MixMemoPrintFormat = Get("DEFAULT MIX MEMO PRINT FORMAT");
             settings.ParcelMemoPrintFormat = Get("DEFAULT MEMO PRINT FORMAT PARCEL");
+            settings.MixSalePrintFormat = Get("DEFAULT MIX SALE PRINT FORMAT");
             settings.ParcelSalePrintFormat = Get("DEFAULT SALE INVOICE  PRINT FORMAT PARCEL", "DEFAULT SALE INVOICE PRINT FORMAT PARCEL");
 
             return settings;

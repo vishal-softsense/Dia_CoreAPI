@@ -567,7 +567,16 @@ namespace Dia_CoreAPI.Services.Classes
         private static byte[] BuildMixSalePdf(MixSalePrintViewDto data, CompanyEmailSettings company, byte[]? logoBytes)
         {
             var items = data.Items ?? new List<MixSalePrintItemDto>();
-            // Match MixSalePrintView.js -> always renders MixSalePrintUsaFormat (GENERAL INVOICE)
+            var key = CollapseKey(company.MixSalePrintFormat);
+
+            if (key.Contains("dubai"))
+                return BuildMixSaleDubaiPdf(data, items, company, logoBytes);
+            if (key.Contains("format2"))
+                return BuildMixSaleParcelUsaFormat2Pdf(data, items, company, logoBytes);
+            if (key == "mixsaleinvoiceusaformat")
+                return BuildMixSaleParcelUsaPdf(data, items, company, logoBytes);
+
+            // "Mix Sale Invoice General Format" or fallback -> MixSalePrintUsaFormat (GENERAL INVOICE)
             return BuildMixSaleGeneralUsaPdf(data, items, company, logoBytes);
         }
 
@@ -1062,6 +1071,7 @@ namespace Dia_CoreAPI.Services.Classes
             int totalQty = items.Sum(i => i.Pcs > 0 ? i.Pcs : i.Qty);
             double totalWeight = items.Sum(i => i.Carats > 0 ? i.Carats : i.Weight);
             double totalTdc = items.Sum(i => i.TotalDiamondCarat ?? 0);
+            double avgPrice = totalWeight > 0 ? totalAmount / totalWeight : 0;
 
             string trnDate = FormatDateSlash(data.TrnDate);
             string printedOn = FormatDateSlash(!string.IsNullOrWhiteSpace(data.RoundDate) ? data.RoundDate : DateTime.Now.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture));
@@ -1227,7 +1237,11 @@ namespace Dia_CoreAPI.Services.Classes
                                     table.Cell().Element(TdFull).AlignRight().Text(totalQty.ToString(CultureInfo.InvariantCulture)).FontSize(8f);
                                     table.Cell().Element(TdFull).AlignRight().Text(FormatCarat(totalWeight, company.ParcelCaratFormat)).FontSize(8f);
                                     table.Cell().Element(TdFull).AlignRight().Text(FormatCarat(totalTdc, company.ParcelCaratFormat)).FontSize(8f);
-                                    table.Cell().Element(TdFull).AlignLeft().Text("Terms: Due upon receipt").Bold().FontSize(7.8f);
+                                    table.Cell().Element(TdFull).AlignLeft().Column(tc =>
+                                    {
+                                        tc.Item().Text("Terms: Due upon receipt").Bold().FontSize(7.8f);
+                                        tc.Item().PaddingTop(3).Text($"Avg Price : {FormatMoney(avgPrice, dec)} per Carat").Bold().FontSize(7.8f);
+                                    });
                                     table.Cell().Element(TdFull).AlignRight().Column(sc =>
                                     {
                                         sc.Item().AlignRight().Text("Sub Total").FontSize(7.8f);
