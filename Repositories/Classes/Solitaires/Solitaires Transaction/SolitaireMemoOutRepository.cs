@@ -511,11 +511,14 @@ namespace Dia_CoreAPI.Repositories.Classes.Solitaires.Solitaires_Transaction
                 InvNo = header.InvNo,
                 BillNo = header.BillNo,
                 TrnDate = header.TrnDate.HasValue ? header.TrnDate.Value.ToString("MM/dd/yyyy") : null,
+                RoundDate = header.RoundDate.HasValue ? header.RoundDate.Value.ToString("MM/dd/yyyy") : null,
                 DueDays = header.DueDays,
                 PartyName = header.PartyName,
                 AddressLine1 = header.AddressLine1,
                 AddressLine2 = header.AddressLine2,
                 AddressLine3 = header.AddressLine3,
+                BrokerName = header.BrokerName,
+                SalesPersons = header.SalesPersons,
                 ShipVia = header.ShipVia,
                 Tracking = header.Tracking,
                 PlusMinusAmount = header.PlusMinusAmount != 0 ? header.PlusMinusAmount : header.PlusMinAmount,
@@ -678,11 +681,14 @@ namespace Dia_CoreAPI.Repositories.Classes.Solitaires.Solitaires_Transaction
             public string? InvNo { get; set; }
             public string? BillNo { get; set; }
             public DateTime? TrnDate { get; set; }
+            public DateTime? RoundDate { get; set; }
             public short DueDays { get; set; }
             public string? PartyName { get; set; }
             public string? AddressLine1 { get; set; }
             public string? AddressLine2 { get; set; }
             public string? AddressLine3 { get; set; }
+            public string? BrokerName { get; set; }
+            public string? SalesPersons { get; set; }
             public string? ShipVia { get; set; }
             public string? Tracking { get; set; }
             public string? LotNo { get; set; }

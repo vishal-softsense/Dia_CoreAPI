@@ -16,5 +16,9 @@ namespace Dia_CoreAPI.Services.Interfaces.Parcel.Parcel_Reports
         Task<bool> UpdateLocationAsync(ParcelStockLocationUpdateDTO dto, string companyId);
 
         Task<bool> UpdateBoxAndGroupAsync(ParcelStockBoxGroupUpdateDTO dto, string companyId);
+
+        Task<ParcelStockEmailSettingsDTO> GetEmailSettingsAsync(string companyId);
+
+        Task<bool> SendStockListEmailAsync(SendParcelStockEmailDTO dto, string companyId);
     }
 }

@@ -167,5 +167,166 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Reports
             }
             return true;
         }
+
+        public async Task<ParcelStockEmailSettingsDTO> GetEmailSettingsAsync(string companyId)
+        {
+            var rows = (await _sqlDataAccess.SelectRawSql<SettingKeyValue>(
+                "SELECT Name, Value FROM dbo.TabSettingMaster WHERE ISNULL(Active, 1) = 1 AND Name IN ('Email', 'CompanyNameforInvoice', 'Company')",
+                companyId)).ToList();
+
+            string GetSetting(params string[] keys)
+            {
+                foreach (var k in keys)
+                {
+                    var match = rows.FirstOrDefault(r => string.Equals(r.Name?.Trim(), k, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(r.Value));
+                    if (match != null) return match.Value!.Trim();
+                }
+                return string.Empty;
+            }
+
+            string email = GetSetting("Email");
+            string companyName = GetSetting("CompanyNameforInvoice", "Company");
+
+            string displayCompany = string.IsNullOrWhiteSpace(companyName) ? "SoftOnCloud" : companyName;
+            string body = $"Please refer attached Parcel Stock List as attached .xlsx file.\r\n\r\nPlease feel free to connect us for any query.\r\n\r\nRegards.\r\n\r\n{displayCompany}\r\n\r\nPowered By www.SoftOnCloud.com";
+
+            return new ParcelStockEmailSettingsDTO
+            {
+                FromEmail = email,
+                Subject = "Parcel Stock List as per Inquiry",
+                Body = body
+            };
+        }
+
+        public async Task<bool> SendStockListEmailAsync(SendParcelStockEmailDTO dto, string companyId)
+        {
+            var rows = (await _sqlDataAccess.SelectRawSql<SettingKeyValue>(
+                "SELECT Name, Value FROM dbo.TabSettingMaster WHERE ISNULL(Active, 1) = 1 AND Name IN ('Email', 'Password', 'SMTP', 'EmailPort', 'EmailEnableSsl', 'CompanyNameforInvoice', 'Company')",
+                companyId)).ToList();
+
+            string GetSetting(params string[] keys)
+            {
+                foreach (var k in keys)
+                {
+                    var match = rows.FirstOrDefault(r => string.Equals(r.Name?.Trim(), k, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(r.Value));
+                    if (match != null) return match.Value!.Trim();
+                }
+                return string.Empty;
+            }
+
+            string email = GetSetting("Email");
+            string password = GetSetting("Password");
+            string smtpSetting = GetSetting("SMTP");
+            string portStr = GetSetting("EmailPort");
+            string sslStr = GetSetting("EmailEnableSsl");
+            string companyName = GetSetting("CompanyNameforInvoice", "Company");
+
+            if (string.IsNullOrWhiteSpace(email))
+                throw new Exception("Sender email is not configured in TabSettingMaster.");
+
+            var toList = ParseMailAddresses(dto.To);
+            if (toList.Count == 0)
+                throw new Exception("At least one valid recipient (TO) email address is required.");
+
+            var ccList = ParseMailAddresses(dto.CC);
+            var bccList = ParseMailAddresses(dto.BCC);
+
+            byte[]? fileBytes = !string.IsNullOrWhiteSpace(dto.AttachmentBase64)
+                ? Convert.FromBase64String(dto.AttachmentBase64)
+                : null;
+
+            string smtpHost = (!string.IsNullOrWhiteSpace(smtpSetting) && !smtpSetting.Contains('@'))
+                ? smtpSetting
+                : "smtpout.secureserver.net";
+            int smtpPort = int.TryParse(portStr, out var parsedPort) && parsedPort > 0 ? parsedPort : 587;
+            bool enableSsl = string.IsNullOrWhiteSpace(sslStr)
+                || sslStr.Equals("true", StringComparison.OrdinalIgnoreCase)
+                || sslStr == "1"
+                || sslStr.Equals("yes", StringComparison.OrdinalIgnoreCase);
+
+            string senderDisplay = string.IsNullOrWhiteSpace(companyName) ? email : companyName;
+            string subject = string.IsNullOrWhiteSpace(dto.Subject) ? "Parcel Stock List as per Inquiry" : dto.Subject.Trim();
+            string encodedBody = System.Net.WebUtility.HtmlEncode(dto.Body ?? string.Empty);
+            string htmlBody = System.Text.RegularExpressions.Regex.Replace(encodedBody, @"\r?\n", "<br />");
+            string fileName = string.IsNullOrWhiteSpace(dto.AttachmentFileName)
+                ? "ParcelStockReport.xlsx"
+                : dto.AttachmentFileName.Trim();
+
+            // Dispatch SMTP network transfer in the background so UI responds immediately
+            // after validation + attachment preparation succeed.
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    using var client = new System.Net.Mail.SmtpClient(smtpHost, smtpPort);
+                    client.EnableSsl = enableSsl;
+                    client.Timeout = 100000;
+                    client.DeliveryMethod = System.Net.Mail.SmtpDeliveryMethod.Network;
+                    client.UseDefaultCredentials = false;
+                    client.Credentials = new System.Net.NetworkCredential(email, password);
+
+                    using var mailMessage = new System.Net.Mail.MailMessage();
+                    mailMessage.From = new System.Net.Mail.MailAddress(email, senderDisplay);
+                    foreach (var addr in toList) mailMessage.To.Add(addr);
+                    foreach (var addr in ccList) mailMessage.CC.Add(addr);
+                    foreach (var addr in bccList) mailMessage.Bcc.Add(addr);
+                    mailMessage.Subject = subject;
+                    mailMessage.Body = htmlBody;
+                    mailMessage.IsBodyHtml = true;
+
+                    System.IO.MemoryStream? stream = null;
+                    try
+                    {
+                        if (fileBytes != null && fileBytes.Length > 0)
+                        {
+                            stream = new System.IO.MemoryStream(fileBytes);
+                            var attachment = new System.Net.Mail.Attachment(
+                                stream,
+                                fileName,
+                                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+                            mailMessage.Attachments.Add(attachment);
+                        }
+
+                        await client.SendMailAsync(mailMessage);
+                    }
+                    finally
+                    {
+                        stream?.Dispose();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Console.Error.WriteLine($"[ParcelStockEmail] Background send failed: {ex.Message}");
+                }
+            });
+
+            return true;
+        }
+
+        private static List<System.Net.Mail.MailAddress> ParseMailAddresses(string? raw)
+        {
+            var list = new List<System.Net.Mail.MailAddress>();
+            if (string.IsNullOrWhiteSpace(raw)) return list;
+            foreach (var part in raw.Split(new[] { ',', ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var trimmed = part.Trim();
+                if (string.IsNullOrEmpty(trimmed)) continue;
+                try
+                {
+                    list.Add(new System.Net.Mail.MailAddress(trimmed));
+                }
+                catch
+                {
+                    throw new Exception($"Invalid email address: '{trimmed}'");
+                }
+            }
+            return list;
+        }
+
+        private sealed class SettingKeyValue
+        {
+            public string? Name { get; set; }
+            public string? Value { get; set; }
+        }
     }
 }
