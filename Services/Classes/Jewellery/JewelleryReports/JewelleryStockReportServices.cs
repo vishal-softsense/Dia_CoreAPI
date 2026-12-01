@@ -109,5 +109,15 @@ namespace Dia_CoreAPI.Services.Classes.Jewellery.JewelleryReports
         {
             return await _repo.GetStockIdsAsync(searchText, companyId);
         }
+
+        public async Task<JewelleryStockEmailSettingsDto> GetEmailSettingsAsync(string companyId)
+        {
+            return await _repo.GetEmailSettingsAsync(companyId);
+        }
+
+        public async Task<bool> SendStockListEmailAsync(SendJewelleryStockEmailDto dto, string companyId)
+        {
+            return await _repo.SendStockListEmailAsync(dto, companyId);
+        }
     }
 }

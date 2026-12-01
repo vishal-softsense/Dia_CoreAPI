@@ -86,6 +86,9 @@ namespace Dia_CoreAPI.DTOs.Parcel.Parcel_Reports
         public List<string>? State { get; set; }
         public List<string>? Country { get; set; }
         public List<string>? BoxName { get; set; }
+        public List<string>? Category { get; set; }
+        public List<string>? Instruction { get; set; }
+        public List<string>? ProductType { get; set; }
         public string? GroupBy { get; set; }
     }
 
@@ -133,5 +136,23 @@ namespace Dia_CoreAPI.DTOs.Parcel.Parcel_Reports
         public string? BoxName { get; set; }
         public string? Group { get; set; }
         public List<string> LotNumbers { get; set; } = new();
+    }
+
+    public class SendParcelStockEmailDTO
+    {
+        public string? To { get; set; }
+        public string? CC { get; set; }
+        public string? BCC { get; set; }
+        public string? Subject { get; set; }
+        public string? Body { get; set; }
+        public string? AttachmentBase64 { get; set; }
+        public string? AttachmentFileName { get; set; }
+    }
+
+    public class ParcelStockEmailSettingsDTO
+    {
+        public string? FromEmail { get; set; }
+        public string? Subject { get; set; }
+        public string? Body { get; set; }
     }
 }

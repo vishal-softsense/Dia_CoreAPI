@@ -66,7 +66,10 @@ namespace Dia_CoreAPI.Services.Classes.Parcel.Parcel_Reports
                 State         = data.Where(x => x.Type == "State").Select(x => x.Name).ToList(),
                 Country       = data.Where(x => x.Type == "Country").Select(x => x.Name).ToList(),
                 BoxName       = data.Where(x => x.Type == "BoxName").Select(x => x.Name).ToList(),
-                Sieve         = data.Where(x => x.Type == "Sieve").Select(x => x.Name).ToList()
+                Sieve         = data.Where(x => x.Type == "Sieve").Select(x => x.Name).ToList(),
+                Category      = data.Where(x => string.Equals(x.Type, "Category", StringComparison.OrdinalIgnoreCase)).Select(x => string.IsNullOrWhiteSpace(x.ID) ? x.Name : x.ID).ToList(),
+                Instruction   = new List<string> { "Polished", "Makeble", "Rough" },
+                ProductType   = data.Where(x => string.Equals(x.Type, "ProductType", StringComparison.OrdinalIgnoreCase)).Select(x => string.IsNullOrWhiteSpace(x.ID) ? x.Name : x.ID).ToList()
             };
         }
 
@@ -200,6 +203,9 @@ namespace Dia_CoreAPI.Services.Classes.Parcel.Parcel_Reports
             AddInClause(ref where, "City",         filter.City);
             AddInClause(ref where, "State",        filter.State);
             AddInClause(ref where, "Country",      filter.Country);
+            AddInClause(ref where, "Category",     filter.Category);
+            AddInClause(ref where, "Instruction",  filter.Instruction);
+            AddInClause(ref where, "ProductType",  filter.ProductType);
 
             // --- Numeric range filters ---
             if (filter.CtsFrm != 0 && filter.CtsTo != 0)
@@ -353,6 +359,16 @@ namespace Dia_CoreAPI.Services.Classes.Parcel.Parcel_Reports
         public async Task<bool> UpdateBoxAndGroupAsync(ParcelStockBoxGroupUpdateDTO dto, string companyId)
         {
             return await _repository.UpdateBoxAndGroupAsync(dto, companyId);
+        }
+
+        public async Task<ParcelStockEmailSettingsDTO> GetEmailSettingsAsync(string companyId)
+        {
+            return await _repository.GetEmailSettingsAsync(companyId);
+        }
+
+        public async Task<bool> SendStockListEmailAsync(SendParcelStockEmailDTO dto, string companyId)
+        {
+            return await _repository.SendStockListEmailAsync(dto, companyId);
         }
     }
 }

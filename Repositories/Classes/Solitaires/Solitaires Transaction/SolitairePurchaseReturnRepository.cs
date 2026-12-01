@@ -648,6 +648,25 @@ namespace Dia_CoreAPI.Repositories.Classes.Solitaires.Solitaires_Transaction
                 string itemCodeStr = await ExecuteCommonDataScalarAsync(conn, trans, "ItemCode", $" AND LotNo = ''{im.LotNo}''");
                 int itemCode = int.TryParse(itemCodeStr, out var ic) ? ic : 0;
 
+                long origPurTranCode = 0;
+                if (itemCode > 0)
+                {
+                    using var lookupCmd = new SqlCommand(@"
+                        SELECT TOP 1 t.Code
+                        FROM TabSalePurTran t
+                        INNER JOIN TabSalePur h ON h.Code = t.InvCode AND ISNULL(h.DeleteFlag, 0) <> 1
+                        WHERE t.TrnType = 'PUR'
+                          AND t.ItemCode = @ItemCode
+                          AND ISNULL(t.DeleteFlag, 0) <> 1
+                          AND (@PartyCode = 0 OR h.PartyCode = @PartyCode)
+                        ORDER BY t.Code DESC", conn, trans);
+                    lookupCmd.Parameters.Add(new SqlParameter("@ItemCode", itemCode));
+                    lookupCmd.Parameters.Add(new SqlParameter("@PartyCode", salePur.PartyCode));
+                    var obj = await lookupCmd.ExecuteScalarAsync();
+                    if (obj != null && obj != DBNull.Value)
+                        origPurTranCode = Convert.ToInt64(obj);
+                }
+
                 using var cmd = new SqlCommand("SP_InsertSalePurTran", conn, trans);
                 cmd.CommandType = CommandType.StoredProcedure;
                 cmd.Parameters.Add(new SqlParameter("@SPdate", salePur.TrnDate));
@@ -669,7 +688,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Solitaires.Solitaires_Transaction
                 cmd.Parameters.Add(new SqlParameter("@Less2", im.Less2));
                 cmd.Parameters.Add(new SqlParameter("@Less3", im.Less3));
                 cmd.Parameters.Add(new SqlParameter("@CurCode", ctx.CurCode.ToString()));
-                cmd.Parameters.Add(new SqlParameter("@memotrancode", (object)0));
+                cmd.Parameters.Add(new SqlParameter("@memotrancode", origPurTranCode));
                 cmd.Parameters.Add(new SqlParameter("@StockEffected", true));
                 cmd.Parameters.Add(new SqlParameter("@ExportDone", false));
                 cmd.Parameters.Add(new SqlParameter("@spcarats", 0f));

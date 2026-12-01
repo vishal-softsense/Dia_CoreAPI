@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 using Dia_CoreAPI.DTOs.Parcel.Parcel_Transaction;
+using Dia_CoreAPI.DTOs.Solitaires.Solitaires_Transaction;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
 using QuestPDF.Infrastructure;
@@ -1463,6 +1464,2243 @@ namespace Dia_CoreAPI.Services.Classes
                             r.RelativeItem().AlignLeft().Text(footerText).FontSize(8f);
                             r.RelativeItem().AlignRight().Text($"{idx + 1} / {pages.Count}").FontSize(8f);
                         });
+                    });
+                }
+            }).GeneratePdf();
+        }
+
+        // =========================================================================
+        // SOLITAIRE HELPERS
+        // =========================================================================
+        private static string FormatFixed(double value, int decimals) =>
+            value.ToString($"F{Math.Clamp(decimals, 0, 4)}", CultureInfo.InvariantCulture);
+
+        private static string CalcDueDate(string? trnDate, short dueDays, Func<string?, string> formatter)
+        {
+            if (string.IsNullOrWhiteSpace(trnDate)) return string.Empty;
+            if (DateTime.TryParse(trnDate, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt)
+                || DateTime.TryParse(trnDate, out dt))
+            {
+                return formatter(dt.AddDays(dueDays).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            }
+            return string.Empty;
+        }
+
+        private static string FormatBack(string? back)
+        {
+            if (string.IsNullOrWhiteSpace(back)) return "0.00";
+            if (double.TryParse(back.Trim(), NumberStyles.Any, CultureInfo.InvariantCulture, out var val))
+                return val.ToString("N2", CultureInfo.InvariantCulture);
+            return back.Trim();
+        }
+
+        private static string BuildSolitaireDescription(
+            string? description,
+            string? stockNo,
+            string? shape,
+            string? color,
+            string? clarity,
+            string? cut,
+            string? polish,
+            string? sym,
+            string? fl,
+            string? lab,
+            string? certNo)
+        {
+            if (!string.IsNullOrWhiteSpace(description))
+                return description.Trim();
+
+            var parts = new[] { shape, color, clarity, cut, polish, sym, fl, lab, certNo }
+                .Where(p => !string.IsNullOrWhiteSpace(p))
+                .Select(p => p!.Trim())
+                .ToList();
+
+            if (parts.Count > 0)
+                return string.Join(" ", parts);
+
+            return !string.IsNullOrWhiteSpace(stockNo) ? stockNo.Trim() : "-";
+        }
+
+        // =========================================================================
+        // SOLITAIRE MEMO OUT — resolves DEFAULT MEMO PRINT FORMAT SOLITAIRE (registry.js rules)
+        // =========================================================================
+        private static byte[] BuildSolitaireMemoPdf(
+            SolitaireMemoOutPrintViewDto data,
+            CompanyEmailSettings company,
+            byte[]? logoBytes)
+        {
+            var items = data.Items ?? new List<SolitaireMemoOutPrintItemDto>();
+            var rawFmt = !string.IsNullOrWhiteSpace(company.SolitaireMemoPrintFormat)
+                ? company.SolitaireMemoPrintFormat
+                : "Solitaire Memo India_Single Format";
+
+            var key = CollapseKey(rawFmt);
+
+            if (key.Contains("sidebysidedual") || key.Contains("indiadual"))
+                return BuildSolitaireMemoIndiaDualPdf(data, items, company, logoBytes);
+
+            if (key.Contains("usasiglepage") || key.Contains("usasinglepage") || key.Contains("usasingle"))
+                return BuildSolitaireMemoUsaSinglePdf(data, items, company, logoBytes);
+
+            if (key == "solitairememo" || key == "solitairememosinglepage")
+            {
+                // Match registry.js lines 115-119: "Solitaire Memo" + rows >= 11 -> SinglePage, else Classic Dual
+                return items.Count >= 11 || key == "solitairememosinglepage"
+                    ? BuildSolitaireMemoClassicSinglePdf(data, items, company, logoBytes)
+                    : BuildSolitaireMemoClassicDualPdf(data, items, company, logoBytes);
+            }
+
+            // Default: Solitaire Memo India_Single Format
+            return BuildSolitaireMemoIndiaSinglePdf(data, items, company, logoBytes);
+        }
+
+        /// <summary>Matches React solitaireMemo/IndiaSingleFormat.js (Portrait Letter, 25 rows/page).</summary>
+        private static byte[] BuildSolitaireMemoIndiaSinglePdf(
+            SolitaireMemoOutPrintViewDto data,
+            List<SolitaireMemoOutPrintItemDto> items,
+            CompanyEmailSettings company,
+            byte[]? logoBytes)
+        {
+            const int pageSize = 25;
+            var pages = PaginateFixed(items, pageSize);
+            int dec = company.AmountDecimals;
+            string ctFmt = company.SolitaireCaratFormat;
+
+            double totalWeight = items.Sum(i => i.Weight);
+            double totalAmount = items.Sum(i => i.Amount > 0 ? i.Amount : i.MasterCurrencyAmount);
+            string dateStr = FormatDateSlash(data.TrnDate);
+            string conditions = !string.IsNullOrWhiteSpace(company.MemoConditions) ? company.MemoConditions : FallbackMemoConditions;
+            string footerText = string.IsNullOrWhiteSpace(company.CompanyFooter) ? "Powered by SoftOnCloud" : company.CompanyFooter;
+
+            return Document.Create(doc =>
+            {
+                for (int idx = 0; idx < pages.Count; idx++)
+                {
+                    var pageItems = pages[idx];
+                    bool isFirstPage = idx == 0;
+                    bool isLastPage = idx == pages.Count - 1;
+                    int srNo = idx * pageSize;
+
+                    doc.Page(page =>
+                    {
+                        page.Size(PageSizes.Letter);
+                        page.MarginHorizontal(24);
+                        page.MarginVertical(20);
+                        page.DefaultTextStyle(x => x.FontSize(8.2f).FontFamily("Arial"));
+
+                        page.Content().Column(col =>
+                        {
+                            if (isFirstPage)
+                            {
+                                col.Item().Border(1.2f).BorderColor("#585858").Column(hdr =>
+                                {
+                                    hdr.Item().Padding(6).Row(row =>
+                                    {
+                                        if (logoBytes != null && logoBytes.Length > 0)
+                                            row.ConstantItem(72).AlignMiddle().Image(logoBytes).FitArea();
+
+                                        row.RelativeItem(5).AlignCenter().Column(c =>
+                                        {
+                                            if (!string.IsNullOrWhiteSpace(company.CompanyName))
+                                                c.Item().AlignCenter().Text(company.CompanyName).Bold().FontSize(14f);
+                                            c.Item().AlignCenter().PaddingTop(2).Text("TRUST AND QUALITY IS OUR IDENTITY").Bold().FontSize(7.5f);
+                                            if (!string.IsNullOrWhiteSpace(company.CompanyAddress))
+                                                c.Item().AlignCenter().PaddingTop(2).Text(company.CompanyAddress).Bold().FontSize(8f);
+
+                                            var contactParts = new List<string>();
+                                            if (!string.IsNullOrWhiteSpace(company.CompanyPhone)) contactParts.Add($"Ph : {company.CompanyPhone}");
+                                            if (!string.IsNullOrWhiteSpace(company.CompanyEmail)) contactParts.Add($"Email : {company.CompanyEmail}");
+                                            if (contactParts.Count > 0)
+                                                c.Item().AlignCenter().PaddingTop(4).Text(string.Join("    ", contactParts)).Bold().FontSize(8f);
+                                        });
+
+                                        row.RelativeItem(2.2f).AlignTop().Column(c =>
+                                        {
+                                            c.Item().Text(t => { t.Span("GST No : ").FontSize(7.5f); t.Span(company.CompanyGSTNo).Bold().FontSize(7.5f); });
+                                            c.Item().PaddingTop(2).Text(t => { t.Span("HSN CODE : ").FontSize(7.5f); t.Span(company.CompanyHSNCode).Bold().FontSize(7.5f); });
+                                        });
+                                    });
+
+                                    hdr.Item().BorderTop(1.2f).BorderColor("#585858").PaddingVertical(3).AlignCenter()
+                                        .Text("MEMO OUT").Bold().FontSize(15f);
+                                });
+                            }
+
+                            // Party & Memo Meta box (matches IndiaSingleFormat.js)
+                            col.Item().PaddingTop(isFirstPage ? 6 : 0).Border(1.2f).BorderColor("#585858").Padding(6).Row(row =>
+                            {
+                                row.RelativeItem(6).Column(c =>
+                                {
+                                    c.Item().Text(t => { t.Span("M/S : ").Bold().FontSize(9f); t.Span(data.PartyName ?? "-").FontSize(9f); });
+                                    c.Item().PaddingTop(3).Text(t => { t.Span("GST No : ").Bold().FontSize(9f); t.Span(company.CompanyGSTNo).FontSize(9f); });
+                                    c.Item().PaddingTop(3).Text(t => { t.Span("Broker : ").Bold().FontSize(9f); t.Span(data.BrokerName ?? "").FontSize(9f); });
+                                });
+
+                                row.RelativeItem(4).Column(c =>
+                                {
+                                    c.Item().Text(t => { t.Span("Issue Date : ").Bold().FontSize(9f); t.Span(string.IsNullOrWhiteSpace(dateStr) ? "-" : dateStr).FontSize(9f); });
+                                    c.Item().PaddingTop(3).Text(t => { t.Span("No : ").Bold().FontSize(9f); t.Span(data.InvNo ?? "-").FontSize(9f); });
+                                });
+                            });
+
+                            // Items Table (15 columns matching IndiaSingleFormat.js)
+                            col.Item().Border(1.2f).BorderColor("#585858").Table(table =>
+                            {
+                                table.ColumnsDefinition(cols =>
+                                {
+                                    cols.RelativeColumn(0.6f); // No
+                                    cols.RelativeColumn(1.4f); // Stone Id
+                                    cols.RelativeColumn(0.9f); // Shp
+                                    cols.RelativeColumn(0.9f); // Cts
+                                    cols.RelativeColumn(0.8f); // Col
+                                    cols.RelativeColumn(0.8f); // Cla
+                                    cols.RelativeColumn(0.7f); // Cu
+                                    cols.RelativeColumn(0.7f); // Po
+                                    cols.RelativeColumn(0.7f); // Sy
+                                    cols.RelativeColumn(0.7f); // Fl
+                                    cols.RelativeColumn(0.8f); // Lab
+                                    cols.RelativeColumn(1.2f); // Rate
+                                    cols.RelativeColumn(1.6f); // Certi No
+                                    cols.RelativeColumn(0.9f); // Disc
+                                    cols.RelativeColumn(1.4f); // Amt
+                                });
+
+                                static IContainer Th(IContainer c) => c.Background("#EAEAEA").Border(0.6f).BorderColor("#585858").Padding(2.5f).AlignCenter().AlignMiddle();
+                                static IContainer Td(IContainer c) => c.BorderLeft(0.6f).BorderRight(0.6f).BorderBottom(0.3f).BorderColor("#A0A0A0").Padding(2.2f).AlignMiddle();
+
+                                table.Header(h =>
+                                {
+                                    foreach (var title in new[] { "No", "Stone Id", "Shp", "Cts", "Col", "Cla", "Cu", "Po", "Sy", "Fl", "Lab", "Rate", "Certi No", "Disc", "Amt" })
+                                        h.Cell().Element(Th).Text(title).Bold().FontSize(7.2f);
+                                });
+
+                                foreach (var item in pageItems)
+                                {
+                                    srNo++;
+                                    double rate = item.Rate > 0 ? item.Rate : item.PricePerCarat;
+                                    double amt = item.Amount > 0 ? item.Amount : item.MasterCurrencyAmount;
+
+                                    table.Cell().Element(Td).AlignCenter().Text(srNo.ToString(CultureInfo.InvariantCulture)).FontSize(7.2f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.StockNo ?? "-").Bold().FontSize(7.2f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.ShapeId ?? "").FontSize(7.2f);
+                                    table.Cell().Element(Td).AlignRight().Text(FormatCarat(item.Weight, ctFmt)).FontSize(7.2f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.ColorId ?? "").FontSize(7.2f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.ClarityId ?? "").FontSize(7.2f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.PropId ?? "").FontSize(7.2f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.PolishId ?? "").FontSize(7.2f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.SymId ?? "").FontSize(7.2f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.FLId ?? "").FontSize(7.2f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.CertId ?? "").FontSize(7.2f);
+                                    table.Cell().Element(Td).AlignRight().Text(FormatMoney(rate, dec)).FontSize(7.2f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.CertificateNo ?? "").FontSize(7f);
+                                    table.Cell().Element(Td).AlignRight().Text(FormatBack(item.Back)).FontSize(7.2f);
+                                    table.Cell().Element(Td).AlignRight().Text(FormatMoney(amt, dec)).FontSize(7.2f);
+                                }
+
+                                if (isLastPage)
+                                {
+                                    static IContainer Tot(IContainer c) => c.Border(1.0f).BorderColor("#585858").Padding(3.5f).AlignMiddle();
+                                    table.Cell().ColumnSpan(3).Element(Tot).AlignCenter().Text("Total :").Bold().FontSize(8.5f);
+                                    table.Cell().ColumnSpan(9).Element(Tot).AlignLeft().PaddingLeft(6).Text(FormatCarat(totalWeight, ctFmt)).Bold().FontSize(8.5f);
+                                    table.Cell().ColumnSpan(3).Element(Tot).AlignRight().PaddingRight(6).Text(FormatMoney(totalAmount, dec)).Bold().FontSize(8.5f);
+                                }
+                            });
+
+                            if (isLastPage)
+                            {
+                                col.Item().PaddingTop(2).Border(1.2f).BorderColor("#585858").PaddingVertical(10).PaddingHorizontal(10)
+                                    .Text("ACKNOWLEDGEMENT OF ENTRUSTMENT").Bold().Underline().FontSize(8f);
+                                col.Item().PaddingTop(8).Text(conditions).FontSize(7.5f).Justify();
+                                col.Item().PaddingTop(36).Row(r =>
+                                {
+                                    r.RelativeItem().Column(c =>
+                                    {
+                                        c.Item().Width(150).LineHorizontal(1.0f).LineColor("#585858");
+                                        c.Item().Width(150).PaddingTop(3).AlignCenter().Text("Receiver's Sign").FontSize(8.2f);
+                                    });
+                                    r.RelativeItem().AlignRight().Column(c =>
+                                    {
+                                        c.Item().AlignRight().Width(150).LineHorizontal(1.0f).LineColor("#585858");
+                                        c.Item().AlignRight().Width(150).PaddingTop(3).AlignCenter().Text(company.CompanyName).FontSize(8.2f);
+                                    });
+                                });
+                            }
+                        });
+
+                        page.Footer().AlignRight().Text($"{idx + 1} / {pages.Count}").FontSize(8f);
+                    });
+                }
+            }).GeneratePdf();
+        }
+
+        /// <summary>Matches React solitaireMemo/IndiaDualFormat.js (Landscape A4, left + right side-by-side copy, 30 rows/page).</summary>
+        private static byte[] BuildSolitaireMemoIndiaDualPdf(
+            SolitaireMemoOutPrintViewDto data,
+            List<SolitaireMemoOutPrintItemDto> items,
+            CompanyEmailSettings company,
+            byte[]? logoBytes)
+        {
+            const int pageSize = 30;
+            var pages = PaginateFixed(items, pageSize);
+            int dec = company.AmountDecimals;
+            string ctFmt = company.SolitaireCaratFormat;
+
+            double totalWeight = items.Sum(i => i.Weight);
+            double totalAmount = items.Sum(i => i.Amount > 0 ? i.Amount : i.MasterCurrencyAmount);
+            string dateStr = FormatDateSlash(data.TrnDate);
+            string conditions = !string.IsNullOrWhiteSpace(company.MemoConditions) ? company.MemoConditions : FallbackMemoConditions;
+
+            void RenderHalf(IContainer container, List<SolitaireMemoOutPrintItemDto> pageItems, int startSr, bool isLastPage)
+            {
+                int srNo = startSr;
+                container.Border(0.8f).BorderColor("#333333").Padding(5).Column(col =>
+                {
+                    // Header: Left meta | Center Company + Logo | Right Address/Ph/GST
+                    col.Item().Row(row =>
+                    {
+                        row.RelativeItem(3.2f).AlignBottom().Column(c =>
+                        {
+                            if (!string.IsNullOrWhiteSpace(company.RapUsername))
+                                c.Item().Text($"Rapnet Id: {company.RapUsername}").FontSize(6.2f);
+                            if (!string.IsNullOrWhiteSpace(company.CompanySkype))
+                                c.Item().Text($"Skype Id: {company.CompanySkype}").FontSize(6.2f);
+                            if (!string.IsNullOrWhiteSpace(company.CompanyEmail))
+                                c.Item().Text($"Email: {company.CompanyEmail}").FontSize(6.2f);
+                        });
+
+                        row.RelativeItem(3.6f).AlignCenter().Column(c =>
+                        {
+                            if (!string.IsNullOrWhiteSpace(company.CompanyName))
+                                c.Item().AlignCenter().Text(company.CompanyName).Bold().FontSize(9f);
+                            if (logoBytes != null && logoBytes.Length > 0)
+                                c.Item().AlignCenter().MaxHeight(28).Image(logoBytes).FitArea();
+                        });
+
+                        row.RelativeItem(3.2f).AlignTop().Column(c =>
+                        {
+                            if (!string.IsNullOrWhiteSpace(company.CompanyAddress))
+                                c.Item().Text($"Add: {company.CompanyAddress}").FontSize(6.2f);
+                            if (!string.IsNullOrWhiteSpace(company.CompanyPhone))
+                                c.Item().Text($"Ph: {company.CompanyPhone}").FontSize(6.2f);
+                            if (!string.IsNullOrWhiteSpace(company.CompanyGSTNo))
+                                c.Item().Text($"GST No: {company.CompanyGSTNo}").FontSize(6.2f);
+                        });
+                    });
+
+                    // Party box
+                    col.Item().PaddingTop(4).Border(0.6f).BorderColor("#444444").Padding(3).Row(row =>
+                    {
+                        row.RelativeItem(6).Column(c =>
+                        {
+                            c.Item().Text(t =>
+                            {
+                                t.Span("M/S : ").Bold().FontSize(7f);
+                                t.Span(data.PartyName ?? "-").FontSize(7f);
+                            });
+                            c.Item().Text(t =>
+                            {
+                                t.Span("Broker : ").Bold().FontSize(7f);
+                                t.Span(!string.IsNullOrWhiteSpace(data.BrokerName) ? data.BrokerName : "DIRECT").FontSize(7f);
+                            });
+                        });
+                        row.RelativeItem(4).Column(c =>
+                        {
+                            c.Item().Text(t =>
+                            {
+                                t.Span("Issue Date : ").Bold().FontSize(7f);
+                                t.Span(string.IsNullOrWhiteSpace(dateStr) ? "-" : dateStr).FontSize(7f);
+                            });
+                            c.Item().Text(t =>
+                            {
+                                t.Span("No : ").Bold().FontSize(7f);
+                                t.Span(data.InvNo ?? "-").FontSize(7f);
+                            });
+                        });
+                    });
+
+                    // 15-col table
+                    col.Item().PaddingTop(3).Table(table =>
+                    {
+                        table.ColumnsDefinition(cols =>
+                        {
+                            cols.RelativeColumn(0.55f); // No
+                            cols.RelativeColumn(1.25f); // Stone Id
+                            cols.RelativeColumn(0.8f);  // Shp
+                            cols.RelativeColumn(0.85f); // Cts
+                            cols.RelativeColumn(0.7f);  // Col
+                            cols.RelativeColumn(0.75f); // Cla
+                            cols.RelativeColumn(0.6f);  // Cu
+                            cols.RelativeColumn(0.6f);  // Po
+                            cols.RelativeColumn(0.6f);  // Sym
+                            cols.RelativeColumn(0.6f);  // FL
+                            cols.RelativeColumn(0.7f);  // Lab
+                            cols.RelativeColumn(1.1f);  // Rate
+                            cols.RelativeColumn(1.35f); // Certi No
+                            cols.RelativeColumn(0.8f);  // Disc
+                            cols.RelativeColumn(1.2f);  // Amt
+                        });
+
+                        static IContainer Th(IContainer c) => c.Background("#DDDDDD").Border(0.5f).BorderColor("#000000").Padding(1.5f).AlignCenter().AlignMiddle();
+                        static IContainer Td(IContainer c) => c.Border(0.4f).BorderColor("#333333").Padding(1.4f).AlignMiddle();
+
+                        table.Header(h =>
+                        {
+                            foreach (var title in new[] { "No", "Stone Id", "Shp", "Cts", "Col", "Cla", "Cu", "Po", "Sym", "FL", "Lab", "Rate", "Certi No", "Disc", "Amt" })
+                                h.Cell().Element(Th).Text(title).Bold().FontSize(5.5f);
+                        });
+
+                        foreach (var item in pageItems)
+                        {
+                            srNo++;
+                            double rate = item.Rate > 0 ? item.Rate : item.PricePerCarat;
+                            double amt = item.Amount > 0 ? item.Amount : item.MasterCurrencyAmount;
+
+                            table.Cell().Element(Td).AlignCenter().Text(srNo.ToString(CultureInfo.InvariantCulture)).FontSize(5.5f);
+                            table.Cell().Element(Td).AlignCenter().Text(item.StockNo ?? "-").Bold().FontSize(5.5f);
+                            table.Cell().Element(Td).AlignCenter().Text(item.ShapeId ?? "").FontSize(5.5f);
+                            table.Cell().Element(Td).AlignRight().Text(FormatCarat(item.Weight, ctFmt)).FontSize(5.5f);
+                            table.Cell().Element(Td).AlignCenter().Text(item.ColorId ?? "").FontSize(5.5f);
+                            table.Cell().Element(Td).AlignCenter().Text(item.ClarityId ?? "").FontSize(5.5f);
+                            table.Cell().Element(Td).AlignCenter().Text(item.PropId ?? "").FontSize(5.5f);
+                            table.Cell().Element(Td).AlignCenter().Text(item.PolishId ?? "").FontSize(5.5f);
+                            table.Cell().Element(Td).AlignCenter().Text(item.SymId ?? "").FontSize(5.5f);
+                            table.Cell().Element(Td).AlignCenter().Text(item.FLId ?? "").FontSize(5.5f);
+                            table.Cell().Element(Td).AlignCenter().Text(item.CertId ?? "").FontSize(5.5f);
+                            table.Cell().Element(Td).AlignRight().Text(FormatMoney(rate, dec)).FontSize(5.5f);
+                            table.Cell().Element(Td).AlignCenter().Text(item.CertificateNo ?? "").FontSize(5.3f);
+                            table.Cell().Element(Td).AlignRight().Text(FormatBack(item.Back)).FontSize(5.5f);
+                            table.Cell().Element(Td).AlignRight().Text(FormatMoney(amt, dec)).Bold().FontSize(5.5f);
+                        }
+
+                        if (isLastPage)
+                        {
+                            table.Cell().ColumnSpan(2).Element(Td).AlignLeft().Text("Total:").Bold().FontSize(6.2f);
+                            table.Cell().ColumnSpan(2).Element(Td).AlignRight().Text(FormatCarat(totalWeight, ctFmt)).Bold().FontSize(6.2f);
+                            table.Cell().ColumnSpan(8).Element(Td).Text("");
+                            table.Cell().ColumnSpan(3).Element(Td).AlignRight().Text(FormatMoney(totalAmount, dec)).Bold().FontSize(6.2f);
+                        }
+                    });
+
+                    // Disclaimer + Signatures
+                    col.Item().PaddingTop(4).Text(conditions).FontSize(5.5f).Justify();
+                    col.Item().PaddingTop(14).Row(r =>
+                    {
+                        r.RelativeItem().Column(c =>
+                        {
+                            c.Item().Width(90).LineHorizontal(0.6f).LineColor(Colors.Black);
+                            c.Item().PaddingTop(2).Text("Receiver's Sign").FontSize(6.2f);
+                        });
+                        r.RelativeItem().AlignRight().Column(c =>
+                        {
+                            c.Item().AlignRight().Width(100).LineHorizontal(0.6f).LineColor(Colors.Black);
+                            c.Item().PaddingTop(2).AlignRight().Text($"For, {company.CompanyName}").Bold().FontSize(6.2f);
+                        });
+                    });
+                });
+            }
+
+            return Document.Create(doc =>
+            {
+                for (int idx = 0; idx < pages.Count; idx++)
+                {
+                    var pageItems = pages[idx];
+                    bool isLastPage = idx == pages.Count - 1;
+                    int startSr = idx * pageSize;
+
+                    doc.Page(page =>
+                    {
+                        page.Size(PageSizes.A4.Landscape());
+                        page.MarginHorizontal(14);
+                        page.MarginVertical(14);
+                        page.DefaultTextStyle(x => x.FontSize(6.5f).FontFamily("Arial"));
+
+                        page.Content().Row(row =>
+                        {
+                            row.RelativeItem().Element(c => RenderHalf(c, pageItems, startSr, isLastPage));
+                            row.ConstantItem(12).AlignCenter().LineVertical(0.6f).LineColor("#999999");
+                            row.RelativeItem().Element(c => RenderHalf(c, pageItems, startSr, isLastPage));
+                        });
+                    });
+                }
+            }).GeneratePdf();
+        }
+
+        /// <summary>Matches React solitaireMemo/UsaSingleFormat.js (Portrait Letter, 25 rows/page).</summary>
+        private static byte[] BuildSolitaireMemoUsaSinglePdf(
+            SolitaireMemoOutPrintViewDto data,
+            List<SolitaireMemoOutPrintItemDto> items,
+            CompanyEmailSettings company,
+            byte[]? logoBytes)
+        {
+            const int pageSize = 25;
+            var pages = PaginateFixed(items, pageSize);
+            int dec = company.AmountDecimals;
+            string ctFmt = company.SolitaireCaratFormat;
+
+            int totalQty = items.Sum(i => i.Qty > 0 ? i.Qty : 1);
+            double totalWeight = items.Sum(i => i.Weight);
+            double totalAmount = items.Sum(i => i.MasterCurrencyAmount > 0 ? i.MasterCurrencyAmount : i.Amount);
+            string dateStr = FormatDateSlash(data.TrnDate);
+            string todayStr = DateTime.Now.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture);
+            string information = !string.IsNullOrWhiteSpace(company.Information) ? company.Information : FallbackMemoInformation;
+            string conditions = !string.IsNullOrWhiteSpace(company.MemoConditions) ? company.MemoConditions : FallbackMemoConditions;
+            string footerText = string.IsNullOrWhiteSpace(company.CompanyFooter) ? "Powered by SoftOnCloud" : company.CompanyFooter;
+
+            return Document.Create(doc =>
+            {
+                for (int idx = 0; idx < pages.Count; idx++)
+                {
+                    var pageItems = pages[idx];
+                    bool isLastPage = idx == pages.Count - 1;
+                    int srNo = idx * pageSize;
+
+                    doc.Page(page =>
+                    {
+                        page.Size(PageSizes.Letter);
+                        page.MarginHorizontal(26);
+                        page.MarginVertical(20);
+                        page.DefaultTextStyle(x => x.FontSize(8.2f).FontFamily("Arial"));
+
+                        page.Content().Column(col =>
+                        {
+                            // Header
+                            col.Item().Row(row =>
+                            {
+                                if (logoBytes != null && logoBytes.Length > 0)
+                                    row.ConstantItem(66).PaddingRight(8).AlignTop().Image(logoBytes).FitArea();
+
+                                row.RelativeItem(5.5f).Column(c =>
+                                {
+                                    if (!string.IsNullOrWhiteSpace(company.CompanyName))
+                                        c.Item().Text(company.CompanyName).Bold().FontSize(11f);
+                                    if (!string.IsNullOrWhiteSpace(company.CompanyAddress))
+                                        c.Item().Text(company.CompanyAddress).FontSize(8f);
+                                    if (!string.IsNullOrWhiteSpace(company.CompanyAddress1))
+                                        c.Item().Text(company.CompanyAddress1).FontSize(8f);
+                                    if (!string.IsNullOrWhiteSpace(company.CompanyAddress2))
+                                        c.Item().Text(company.CompanyAddress2).FontSize(8f);
+                                    if (!string.IsNullOrWhiteSpace(company.CompanyPhone))
+                                        c.Item().PaddingTop(2).Text($"Tel: {company.CompanyPhone}").FontSize(8f);
+                                    if (!string.IsNullOrWhiteSpace(company.CompanyEmail))
+                                        c.Item().Text($"Email: {company.CompanyEmail}").FontSize(8f);
+                                });
+
+                                row.RelativeItem(3.5f).Column(c =>
+                                {
+                                    c.Item().Text("MEMORANDUM").Bold().FontSize(16f);
+                                    c.Item().PaddingTop(4).Text(t => { t.Span("Date : ").Bold().FontSize(8.5f); t.Span(string.IsNullOrWhiteSpace(dateStr) ? "-" : dateStr).FontSize(8.5f); });
+                                    c.Item().PaddingTop(2).Text(t => { t.Span("Memo # : ").Bold().FontSize(8.5f); t.Span(data.InvNo ?? "-").FontSize(8.5f); });
+                                    c.Item().PaddingTop(2).Text(t => { t.Span("Printed On : ").Bold().FontSize(8.5f); t.Span(todayStr).FontSize(8.5f); });
+                                });
+                            });
+
+                            // Consigned To & Ship To
+                            col.Item().PaddingTop(8).Row(row =>
+                            {
+                                void RenderPartyBox(IContainer box, string heading)
+                                {
+                                    box.Border(0.8f).BorderColor(Colors.Black).Padding(6).Column(c =>
+                                    {
+                                        c.Item().Text(heading).Bold().FontSize(8.5f);
+                                        c.Item().PaddingTop(2).Text(data.PartyName ?? "-").Bold().FontSize(8.5f);
+                                        if (!string.IsNullOrWhiteSpace(data.AddressLine1)) c.Item().Text(data.AddressLine1).FontSize(7.8f);
+                                        if (!string.IsNullOrWhiteSpace(data.AddressLine2)) c.Item().Text(data.AddressLine2).FontSize(7.8f);
+                                        if (!string.IsNullOrWhiteSpace(data.AddressLine3)) c.Item().Text(data.AddressLine3).FontSize(7.8f);
+                                    });
+                                }
+
+                                row.RelativeItem().Element(c => RenderPartyBox(c, "Consigned To:"));
+                                row.ConstantItem(12);
+                                row.RelativeItem().Element(c => RenderPartyBox(c, "Ship To:"));
+                            });
+
+                            // Legal Information
+                            col.Item().PaddingTop(6).Text(information).FontSize(7f).Justify();
+
+                            // Meta Strip (6 columns matching UsaSingleFormat.js)
+                            col.Item().PaddingTop(6).Table(meta =>
+                            {
+                                meta.ColumnsDefinition(cols => { for (int i = 0; i < 6; i++) cols.RelativeColumn(); });
+                                static IContainer MTh(IContainer c) => c.Background("#BFBFBF").Border(0.6f).BorderColor(Colors.Black).Padding(2.5f).AlignCenter();
+                                static IContainer MTd(IContainer c) => c.Border(0.6f).BorderColor(Colors.Black).Padding(2.5f).MinHeight(14).AlignCenter();
+
+                                foreach (var h in new[] { "CONTACT", "SALES PERSON", "CUST ORDER #", "SHIP VIA", "TRACKING #", "REPORT BY" })
+                                    meta.Cell().Element(MTh).Text(h).Bold().FontSize(7f);
+
+                                meta.Cell().Element(MTd).Text("").FontSize(7.5f);
+                                meta.Cell().Element(MTd).Text(data.SalesPersons ?? "").FontSize(7.5f);
+                                meta.Cell().Element(MTd).Text("").FontSize(7.5f);
+                                meta.Cell().Element(MTd).Text(data.ShipVia ?? "").FontSize(7.5f);
+                                meta.Cell().Element(MTd).Text(data.Tracking ?? "").FontSize(7.5f);
+                                meta.Cell().Element(MTd).Text("").FontSize(7.5f);
+                            });
+
+                            // Items table
+                            col.Item().PaddingTop(6).Table(table =>
+                            {
+                                table.ColumnsDefinition(cols =>
+                                {
+                                    cols.RelativeColumn(0.7f); // Sr No
+                                    cols.RelativeColumn(1.4f); // Stock #
+                                    cols.RelativeColumn(0.7f); // Qty
+                                    cols.RelativeColumn(1.0f); // Wt
+                                    cols.RelativeColumn(3.6f); // Description
+                                    cols.RelativeColumn(1.3f); // Price/Ct
+                                    cols.RelativeColumn(1.4f); // Amount
+                                });
+
+                                static IContainer Th(IContainer c) => c.Background("#BFBFBF").Border(0.6f).BorderColor(Colors.Black).Padding(3).AlignCenter().AlignMiddle();
+                                static IContainer Td(IContainer c) => c.BorderLeft(0.6f).BorderRight(0.6f).BorderBottom(0.3f).BorderColor("#BDBDBD").Padding(2.5f).AlignMiddle();
+
+                                table.Header(h =>
+                                {
+                                    h.Cell().Element(Th).Text("Sr No").Bold().FontSize(7.5f);
+                                    h.Cell().Element(Th).Text("Stock #").Bold().FontSize(7.5f);
+                                    h.Cell().Element(Th).Text("QTY").Bold().FontSize(7.5f);
+                                    h.Cell().Element(Th).Text("WT.").Bold().FontSize(7.5f);
+                                    h.Cell().Element(Th).Text("DESCRIPTION").Bold().FontSize(7.5f);
+                                    h.Cell().Element(Th).Text("Price/Carat").Bold().FontSize(7.5f);
+                                    h.Cell().Element(Th).Text("Amount US $").Bold().FontSize(7.5f);
+                                });
+
+                                foreach (var item in pageItems)
+                                {
+                                    srNo++;
+                                    int qty = item.Qty > 0 ? item.Qty : 1;
+                                    double rate = item.PricePerCarat > 0 ? item.PricePerCarat : item.Rate;
+                                    double amt = item.MasterCurrencyAmount > 0 ? item.MasterCurrencyAmount : item.Amount;
+                                    string desc = BuildSolitaireDescription(item.Description, item.StockNo, item.ShapeId, item.ColorId, item.ClarityId, item.PropId, item.PolishId, item.SymId, item.FLId, item.CertId, item.CertificateNo);
+
+                                    table.Cell().Element(Td).AlignCenter().Text(srNo.ToString(CultureInfo.InvariantCulture)).FontSize(7.5f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.StockNo ?? "-").FontSize(7.5f);
+                                    table.Cell().Element(Td).AlignCenter().Text(qty.ToString(CultureInfo.InvariantCulture)).FontSize(7.5f);
+                                    table.Cell().Element(Td).AlignRight().Text(FormatCarat(item.Weight, ctFmt)).FontSize(7.5f);
+                                    table.Cell().Element(Td).AlignLeft().Text(desc).FontSize(7.3f);
+                                    table.Cell().Element(Td).AlignRight().Text(FormatMoney(rate, dec)).FontSize(7.5f);
+                                    table.Cell().Element(Td).AlignRight().Text(FormatMoney(amt, dec)).FontSize(7.5f);
+                                }
+
+                                if (isLastPage)
+                                {
+                                    static IContainer Tot(IContainer c) => c.Border(0.7f).BorderColor(Colors.Black).Padding(3).AlignTop();
+                                    table.Cell().ColumnSpan(2).Element(Tot).Text("");
+                                    table.Cell().Element(Tot).AlignRight().Text(totalQty.ToString(CultureInfo.InvariantCulture)).FontSize(8.2f);
+                                    table.Cell().Element(Tot).AlignRight().Text(FormatCarat(totalWeight, ctFmt)).FontSize(8.2f);
+                                    table.Cell().Element(Tot).Text("");
+                                    table.Cell().Element(Tot).AlignLeft().Column(sc =>
+                                    {
+                                        sc.Item().Text("Sub Total").FontSize(7.8f);
+                                        sc.Item().PaddingTop(2).Text("Charges").FontSize(7.8f);
+                                        sc.Item().PaddingTop(2).Text("Discount").FontSize(7.8f);
+                                        sc.Item().PaddingTop(3).Text("TOTAL").Bold().FontSize(9f);
+                                    });
+                                    table.Cell().Element(Tot).AlignRight().Column(vc =>
+                                    {
+                                        vc.Item().AlignRight().Text(FormatMoney(totalAmount, dec)).FontSize(8f);
+                                        vc.Item().PaddingTop(2).AlignRight().Text(" ").FontSize(8f);
+                                        vc.Item().PaddingTop(2).AlignRight().Text(" ").FontSize(8f);
+                                        vc.Item().PaddingTop(3).AlignRight().Text(FormatMoney(totalAmount, dec)).Bold().FontSize(8.5f);
+                                    });
+                                }
+                            });
+
+                            if (isLastPage)
+                            {
+                                col.Item().PaddingTop(14).Row(r =>
+                                {
+                                    r.AutoItem().Text("Signature:   ").FontSize(8.5f);
+                                    r.ConstantItem(200).AlignBottom().PaddingBottom(2).LineHorizontal(0.7f).LineColor(Colors.Black);
+                                });
+                                col.Item().PaddingTop(8).Text(conditions).FontSize(7f).Justify();
+                            }
+                        });
+
+                        page.Footer().Row(r =>
+                        {
+                            r.RelativeItem().AlignLeft().Text(footerText).FontSize(7.8f);
+                            r.RelativeItem().AlignRight().Text($"{idx + 1}").FontSize(7.8f);
+                        });
+                    });
+                }
+            }).GeneratePdf();
+        }
+
+        /// <summary>Matches React solitaireMemo/ClassicFormat.js (OFFICE COPY + CUSTOMER COPY stacked, 10 rows/page).</summary>
+        private static byte[] BuildSolitaireMemoClassicDualPdf(
+            SolitaireMemoOutPrintViewDto data,
+            List<SolitaireMemoOutPrintItemDto> items,
+            CompanyEmailSettings company,
+            byte[]? logoBytes)
+        {
+            const int pageSize = 10;
+            var pages = PaginateFixed(items, pageSize);
+            int dec = company.AmountDecimals;
+            string ctFmt = company.SolitaireCaratFormat;
+
+            double totalWeight = items.Sum(i => i.Weight);
+            double totalAmount = items.Sum(i => i.MasterCurrencyAmount > 0 ? i.MasterCurrencyAmount : i.Amount);
+            double plusMinus = data.PlusMinusAmount * (data.BaseRate > 0 ? data.BaseRate : 1);
+            double finalAmount = data.FinalAmount > 0 ? data.FinalAmount : (totalAmount + plusMinus);
+            string dateStr = FormatDateLong(data.TrnDate);
+            string footerText = string.IsNullOrWhiteSpace(company.CompanyFooter) ? "Powered by SoftOnCloud" : company.CompanyFooter;
+
+            void RenderCopy(ColumnDescriptor parent, string copyTitle, List<SolitaireMemoOutPrintItemDto> pageItems, int pageIdx, bool isLastPage, bool isOffice)
+            {
+                int srNo = pageIdx * pageSize;
+
+                parent.Item().PaddingBottom(isOffice ? 14 : 0).Column(copy =>
+                {
+                    // Header
+                    copy.Item().Row(row =>
+                    {
+                        if (logoBytes != null && logoBytes.Length > 0)
+                            row.ConstantItem(62).PaddingRight(6).AlignTop().Image(logoBytes).FitArea();
+
+                        row.RelativeItem(5).Column(c =>
+                        {
+                            if (!string.IsNullOrWhiteSpace(company.CompanyName)) c.Item().Text(company.CompanyName).Bold().FontSize(10f);
+                            if (!string.IsNullOrWhiteSpace(company.CompanyAddress)) c.Item().Text(company.CompanyAddress).FontSize(7.5f);
+                            if (!string.IsNullOrWhiteSpace(company.CompanyAddress1)) c.Item().Text(company.CompanyAddress1).FontSize(7.5f);
+                            if (!string.IsNullOrWhiteSpace(company.CompanyAddress2)) c.Item().Text(company.CompanyAddress2).FontSize(7.5f);
+                            if (!string.IsNullOrWhiteSpace(company.CompanyPhone)) c.Item().Text(company.CompanyPhone).FontSize(7.5f);
+                            if (!string.IsNullOrWhiteSpace(company.CompanyEmail)) c.Item().Text(company.CompanyEmail).FontSize(7.5f);
+                        });
+
+                        row.RelativeItem(4).AlignRight().Column(c =>
+                        {
+                            c.Item().AlignRight().Text(copyTitle).Bold().FontSize(13.5f);
+                            c.Item().PaddingTop(2).Table(t =>
+                            {
+                                t.ColumnsDefinition(cols => { cols.RelativeColumn(); cols.RelativeColumn(); });
+                                t.Cell().Background("#CCCCCC").Border(0.6f).BorderColor("#A2A1A1").Padding(2).AlignCenter().Text("Date").Bold().FontSize(7.5f);
+                                t.Cell().Background("#CCCCCC").Border(0.6f).BorderColor("#A2A1A1").Padding(2).AlignCenter().Text("Memo #").Bold().FontSize(7.5f);
+                                t.Cell().Border(0.6f).BorderColor("#A2A1A1").Padding(2).AlignCenter().Text(string.IsNullOrWhiteSpace(dateStr) ? "-" : dateStr).FontSize(7.8f);
+                                t.Cell().Border(0.6f).BorderColor("#A2A1A1").Padding(2).AlignCenter().Text(data.InvNo ?? "-").FontSize(7.8f);
+                            });
+                        });
+                    });
+
+                    // Memo To + Ship Via/Tracking
+                    copy.Item().PaddingTop(3).Row(row =>
+                    {
+                        row.RelativeItem(5).Border(0.6f).BorderColor("#A2A1A1").Column(c =>
+                        {
+                            c.Item().Background("#C0C0C0").BorderBottom(0.6f).BorderColor("#A2A1A1").Padding(2).AlignCenter().Text("Memo To").Bold().FontSize(7.8f);
+                            c.Item().PaddingHorizontal(5).PaddingVertical(3).Column(p =>
+                            {
+                                p.Item().Text(data.PartyName ?? "-").Bold().FontSize(8.2f);
+                                if (!string.IsNullOrWhiteSpace(data.AddressLine1)) p.Item().Text(data.AddressLine1).FontSize(7.2f);
+                                if (!string.IsNullOrWhiteSpace(data.AddressLine2)) p.Item().Text(data.AddressLine2).FontSize(7.2f);
+                                if (!string.IsNullOrWhiteSpace(data.AddressLine3)) p.Item().Text(data.AddressLine3).FontSize(7.2f);
+                            });
+                        });
+
+                        row.ConstantItem(12);
+
+                        row.RelativeItem(4).AlignTop().Table(t =>
+                        {
+                            t.ColumnsDefinition(cols => { cols.RelativeColumn(); cols.RelativeColumn(); });
+                            t.Cell().Background("#CCCCCC").Border(0.6f).BorderColor("#A2A1A1").Padding(2).AlignCenter().Text("Ship Via").Bold().FontSize(7.5f);
+                            t.Cell().Background("#CCCCCC").Border(0.6f).BorderColor("#A2A1A1").Padding(2).AlignCenter().Text("Tracking No").Bold().FontSize(7.5f);
+                            t.Cell().Border(0.6f).BorderColor("#A2A1A1").Padding(2).AlignCenter().Text(data.ShipVia ?? "").FontSize(7.5f);
+                            t.Cell().Border(0.6f).BorderColor("#A2A1A1").Padding(2).AlignCenter().Text(data.Tracking ?? "").FontSize(7.5f);
+                        });
+                    });
+
+                    // Stone items table
+                    copy.Item().PaddingTop(3).Table(table =>
+                    {
+                        table.ColumnsDefinition(cols =>
+                        {
+                            cols.RelativeColumn(0.55f); // Sr
+                            cols.RelativeColumn(1.25f); // StoneID
+                            cols.RelativeColumn(0.75f); // Lab
+                            cols.RelativeColumn(1.45f); // CertNo
+                            cols.RelativeColumn(0.75f); // Shp
+                            cols.RelativeColumn(0.7f);  // Col
+                            cols.RelativeColumn(0.75f); // Cla
+                            cols.RelativeColumn(0.65f); // Cut
+                            cols.RelativeColumn(0.65f); // Pol
+                            cols.RelativeColumn(0.65f); // Sym
+                            cols.RelativeColumn(0.65f); // FL
+                            cols.RelativeColumn(0.85f); // Cts
+                            cols.RelativeColumn(1.1f);  // Rate
+                            cols.RelativeColumn(0.8f);  // Back
+                            cols.RelativeColumn(1.25f); // Amt
+                        });
+
+                        static IContainer Th(IContainer c) => c.Background("#C0C0C0").Border(0.5f).BorderColor("#999999").Padding(1.8f).AlignCenter().AlignMiddle();
+                        static IContainer Td(IContainer c) => c.Border(0.5f).BorderColor("#999999").Padding(1.6f).AlignMiddle();
+
+                        table.Header(h =>
+                        {
+                            foreach (var title in new[] { "Sr", "StoneID", "Lab", "CertNo", "Shp", "Col", "Cla", "Cut", "Pol", "Sym", "FL", "Cts", "Rate", "Back", "Amt" })
+                                h.Cell().Element(Th).Text(title).Bold().FontSize(6.2f);
+                        });
+
+                        foreach (var item in pageItems)
+                        {
+                            srNo++;
+                            double rate = item.PricePerCarat > 0 ? item.PricePerCarat : item.Rate;
+                            double amt = item.MasterCurrencyAmount > 0 ? item.MasterCurrencyAmount : item.Amount;
+
+                            table.Cell().Element(Td).AlignCenter().Text(srNo.ToString(CultureInfo.InvariantCulture)).FontSize(6.2f);
+                            table.Cell().Element(Td).AlignCenter().Text(item.StockNo ?? "-").FontSize(6.2f);
+                            table.Cell().Element(Td).AlignCenter().Text(item.CertId ?? "").FontSize(6.2f);
+                            table.Cell().Element(Td).AlignLeft().Text(item.CertificateNo ?? "").FontSize(6f);
+                            table.Cell().Element(Td).AlignCenter().Text(item.ShapeId ?? "").FontSize(6.2f);
+                            table.Cell().Element(Td).AlignCenter().Text(item.ColorId ?? "").FontSize(6.2f);
+                            table.Cell().Element(Td).AlignCenter().Text(item.ClarityId ?? "").FontSize(6.2f);
+                            table.Cell().Element(Td).AlignCenter().Text(item.PropId ?? "").FontSize(6.2f);
+                            table.Cell().Element(Td).AlignCenter().Text(item.PolishId ?? "").FontSize(6.2f);
+                            table.Cell().Element(Td).AlignCenter().Text(item.SymId ?? "").FontSize(6.2f);
+                            table.Cell().Element(Td).AlignCenter().Text(item.FLId ?? "").FontSize(6.2f);
+                            table.Cell().Element(Td).AlignRight().Text(FormatCarat(item.Weight, ctFmt)).FontSize(6.2f);
+                            table.Cell().Element(Td).AlignRight().Text(FormatMoney(rate, dec)).FontSize(6.2f);
+                            table.Cell().Element(Td).AlignRight().Text(FormatBack(item.Back)).FontSize(6.2f);
+                            table.Cell().Element(Td).AlignRight().Text(FormatMoney(amt, dec)).FontSize(6.2f);
+                        }
+
+                        if (isLastPage)
+                        {
+                            table.Cell().ColumnSpan(11).Element(Td).AlignLeft().PaddingLeft(10).Text("Total Carats :").Bold().FontSize(6.8f);
+                            table.Cell().Element(Td).AlignRight().Text(FormatCarat(totalWeight, ctFmt)).Bold().FontSize(6.8f);
+                            table.Cell().ColumnSpan(2).Element(Td).AlignRight().PaddingRight(6).Text("US $ :").Bold().FontSize(6.8f);
+                            table.Cell().Element(Td).AlignRight().Text(FormatMoney(totalAmount, dec)).Bold().FontSize(6.8f);
+
+                            table.Cell().ColumnSpan(14).Text("");
+                            table.Cell().Element(Td).Row(r =>
+                            {
+                                r.RelativeItem().AlignLeft().Text("+/- Amt").FontSize(6.2f);
+                                r.RelativeItem().AlignRight().Text(FormatMoney(plusMinus, dec)).Bold().FontSize(6.5f);
+                            });
+
+                            table.Cell().ColumnSpan(14).Text("");
+                            table.Cell().Element(Td).AlignRight().Text(FormatMoney(finalAmount, dec)).Bold().FontSize(7f);
+                        }
+                    });
+
+                    copy.Item().PaddingTop(8).Row(r =>
+                    {
+                        r.RelativeItem().AlignCenter().Text(footerText).FontColor("#666666").FontSize(6.8f);
+                        r.RelativeItem().AlignRight().Text("Signature   _______________________").Bold().FontSize(8f);
+                    });
+                });
+            }
+
+            return Document.Create(doc =>
+            {
+                for (int idx = 0; idx < pages.Count; idx++)
+                {
+                    var pageItems = pages[idx];
+                    bool isLastPage = idx == pages.Count - 1;
+
+                    doc.Page(page =>
+                    {
+                        page.Size(PageSizes.Letter);
+                        page.MarginHorizontal(20);
+                        page.MarginVertical(16);
+                        page.DefaultTextStyle(x => x.FontSize(7.5f).FontFamily("Arial"));
+
+                        page.Content().Column(col =>
+                        {
+                            RenderCopy(col, "OFFICE COPY", pageItems, idx, isLastPage, isOffice: true);
+                            col.Item().PaddingVertical(4).LineHorizontal(0.6f).LineColor("#999999");
+                            RenderCopy(col, "CUSTOMER COPY", pageItems, idx, isLastPage, isOffice: false);
+                        });
+                    });
+                }
+            }).GeneratePdf();
+        }
+
+        /// <summary>Matches React solitaireMemo/SinglePageFormat.js (when "Solitaire Memo" has >= 11 items).</summary>
+        private static byte[] BuildSolitaireMemoClassicSinglePdf(
+            SolitaireMemoOutPrintViewDto data,
+            List<SolitaireMemoOutPrintItemDto> items,
+            CompanyEmailSettings company,
+            byte[]? logoBytes)
+        {
+            const int pageSize = 25;
+            var pages = PaginateFixed(items, pageSize);
+            int dec = company.AmountDecimals;
+            string ctFmt = company.SolitaireCaratFormat;
+
+            double totalWeight = items.Sum(i => i.Weight);
+            double totalAmount = items.Sum(i => i.MasterCurrencyAmount > 0 ? i.MasterCurrencyAmount : i.Amount);
+            double plusMinus = data.PlusMinusAmount * (data.BaseRate > 0 ? data.BaseRate : 1);
+            double finalAmount = data.FinalAmount > 0 ? data.FinalAmount : (totalAmount + plusMinus);
+            string dateStr = FormatDateLong(data.TrnDate);
+            string conditions = !string.IsNullOrWhiteSpace(company.MemoConditions) ? company.MemoConditions : FallbackMemoConditions;
+            string footerText = string.IsNullOrWhiteSpace(company.CompanyFooter) ? "Powered by SoftOnCloud" : company.CompanyFooter;
+
+            return Document.Create(doc =>
+            {
+                for (int idx = 0; idx < pages.Count; idx++)
+                {
+                    var pageItems = pages[idx];
+                    bool isLastPage = idx == pages.Count - 1;
+                    int srNo = idx * pageSize;
+
+                    doc.Page(page =>
+                    {
+                        page.Size(PageSizes.Letter);
+                        page.MarginHorizontal(22);
+                        page.MarginVertical(20);
+                        page.DefaultTextStyle(x => x.FontSize(8f).FontFamily("Arial"));
+
+                        page.Content().Column(col =>
+                        {
+                            // Header
+                            col.Item().Row(row =>
+                            {
+                                if (logoBytes != null && logoBytes.Length > 0)
+                                    row.ConstantItem(68).PaddingRight(8).AlignTop().Image(logoBytes).FitArea();
+
+                                row.RelativeItem(5).Column(c =>
+                                {
+                                    if (!string.IsNullOrWhiteSpace(company.CompanyName)) c.Item().Text(company.CompanyName).Bold().FontSize(11f);
+                                    if (!string.IsNullOrWhiteSpace(company.CompanyAddress)) c.Item().Text(company.CompanyAddress).FontSize(8f);
+                                    if (!string.IsNullOrWhiteSpace(company.CompanyAddress1)) c.Item().Text(company.CompanyAddress1).FontSize(8f);
+                                    if (!string.IsNullOrWhiteSpace(company.CompanyAddress2)) c.Item().Text(company.CompanyAddress2).FontSize(8f);
+                                    if (!string.IsNullOrWhiteSpace(company.CompanyPhone)) c.Item().Text(company.CompanyPhone).FontSize(8f);
+                                    if (!string.IsNullOrWhiteSpace(company.CompanyEmail)) c.Item().Text(company.CompanyEmail).FontSize(8f);
+                                });
+
+                                row.RelativeItem(4).AlignRight().Column(c =>
+                                {
+                                    c.Item().AlignRight().Text("MEMO OUT").Bold().FontSize(15f);
+                                    c.Item().PaddingTop(3).Table(t =>
+                                    {
+                                        t.ColumnsDefinition(cols => { cols.RelativeColumn(); cols.RelativeColumn(); });
+                                        t.Cell().Background("#CCCCCC").Border(0.6f).BorderColor("#A2A1A1").Padding(2.5f).AlignCenter().Text("Date").Bold().FontSize(7.8f);
+                                        t.Cell().Background("#CCCCCC").Border(0.6f).BorderColor("#A2A1A1").Padding(2.5f).AlignCenter().Text("Memo #").Bold().FontSize(7.8f);
+                                        t.Cell().Border(0.6f).BorderColor("#A2A1A1").Padding(2.5f).AlignCenter().Text(string.IsNullOrWhiteSpace(dateStr) ? "-" : dateStr).FontSize(8f);
+                                        t.Cell().Border(0.6f).BorderColor("#A2A1A1").Padding(2.5f).AlignCenter().Text(data.InvNo ?? "-").FontSize(8f);
+                                    });
+                                });
+                            });
+
+                            // Memo To + Ship Via/Tracking
+                            col.Item().PaddingTop(6).Row(row =>
+                            {
+                                row.RelativeItem(5).Border(0.6f).BorderColor("#A2A1A1").Column(c =>
+                                {
+                                    c.Item().Background("#C0C0C0").BorderBottom(0.6f).BorderColor("#A2A1A1").Padding(2.5f).AlignCenter().Text("Memo To").Bold().FontSize(8f);
+                                    c.Item().Padding(5).Column(p =>
+                                    {
+                                        p.Item().Text(data.PartyName ?? "-").Bold().FontSize(8.8f);
+                                        if (!string.IsNullOrWhiteSpace(data.AddressLine1)) p.Item().Text(data.AddressLine1).FontSize(7.6f);
+                                        if (!string.IsNullOrWhiteSpace(data.AddressLine2)) p.Item().Text(data.AddressLine2).FontSize(7.6f);
+                                        if (!string.IsNullOrWhiteSpace(data.AddressLine3)) p.Item().Text(data.AddressLine3).FontSize(7.6f);
+                                    });
+                                });
+
+                                row.ConstantItem(14);
+
+                                row.RelativeItem(4).AlignTop().Table(t =>
+                                {
+                                    t.ColumnsDefinition(cols => { cols.RelativeColumn(); cols.RelativeColumn(); });
+                                    t.Cell().Background("#CCCCCC").Border(0.6f).BorderColor("#A2A1A1").Padding(2.5f).AlignCenter().Text("Ship Via").Bold().FontSize(7.8f);
+                                    t.Cell().Background("#CCCCCC").Border(0.6f).BorderColor("#A2A1A1").Padding(2.5f).AlignCenter().Text("Tracking No").Bold().FontSize(7.8f);
+                                    t.Cell().Border(0.6f).BorderColor("#A2A1A1").Padding(2.5f).AlignCenter().Text(data.ShipVia ?? "").FontSize(8f);
+                                    t.Cell().Border(0.6f).BorderColor("#A2A1A1").Padding(2.5f).AlignCenter().Text(data.Tracking ?? "").FontSize(8f);
+                                });
+                            });
+
+                            // Stone items table
+                            col.Item().PaddingTop(6).Table(table =>
+                            {
+                                table.ColumnsDefinition(cols =>
+                                {
+                                    cols.RelativeColumn(0.55f); // Sr
+                                    cols.RelativeColumn(1.3f);  // StoneID
+                                    cols.RelativeColumn(0.75f); // Lab
+                                    cols.RelativeColumn(1.5f);  // CertNo
+                                    cols.RelativeColumn(0.75f); // Shp
+                                    cols.RelativeColumn(0.7f);  // Col
+                                    cols.RelativeColumn(0.75f); // Cla
+                                    cols.RelativeColumn(0.65f); // Cut
+                                    cols.RelativeColumn(0.65f); // Pol
+                                    cols.RelativeColumn(0.65f); // Sym
+                                    cols.RelativeColumn(0.65f); // FL
+                                    cols.RelativeColumn(0.9f);  // Cts
+                                    cols.RelativeColumn(1.1f);  // Rate
+                                    cols.RelativeColumn(0.8f);  // Back
+                                    cols.RelativeColumn(1.3f);  // Amt
+                                });
+
+                                static IContainer Th(IContainer c) => c.Background("#C0C0C0").Border(0.5f).BorderColor("#999999").Padding(2.2f).AlignCenter().AlignMiddle();
+                                static IContainer Td(IContainer c) => c.Border(0.5f).BorderColor("#999999").Padding(2f).AlignMiddle();
+
+                                table.Header(h =>
+                                {
+                                    foreach (var title in new[] { "Sr", "StoneID", "Lab", "CertNo", "Shp", "Col", "Cla", "Cut", "Pol", "Sym", "FL", "Cts", "Rate", "Back", "Amt" })
+                                        h.Cell().Element(Th).Text(title).Bold().FontSize(6.8f);
+                                });
+
+                                foreach (var item in pageItems)
+                                {
+                                    srNo++;
+                                    double rate = item.PricePerCarat > 0 ? item.PricePerCarat : item.Rate;
+                                    double amt = item.MasterCurrencyAmount > 0 ? item.MasterCurrencyAmount : item.Amount;
+
+                                    table.Cell().Element(Td).AlignCenter().Text(srNo.ToString(CultureInfo.InvariantCulture)).FontSize(6.8f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.StockNo ?? "-").FontSize(6.8f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.CertId ?? "").FontSize(6.8f);
+                                    table.Cell().Element(Td).AlignLeft().Text(item.CertificateNo ?? "").FontSize(6.6f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.ShapeId ?? "").FontSize(6.8f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.ColorId ?? "").FontSize(6.8f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.ClarityId ?? "").FontSize(6.8f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.PropId ?? "").FontSize(6.8f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.PolishId ?? "").FontSize(6.8f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.SymId ?? "").FontSize(6.8f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.FLId ?? "").FontSize(6.8f);
+                                    table.Cell().Element(Td).AlignRight().Text(FormatCarat(item.Weight, ctFmt)).FontSize(6.8f);
+                                    table.Cell().Element(Td).AlignRight().Text(FormatMoney(rate, dec)).FontSize(6.8f);
+                                    table.Cell().Element(Td).AlignRight().Text(FormatBack(item.Back)).FontSize(6.8f);
+                                    table.Cell().Element(Td).AlignRight().Text(FormatMoney(amt, dec)).FontSize(6.8f);
+                                }
+
+                                if (isLastPage)
+                                {
+                                    table.Cell().ColumnSpan(11).Element(Td).AlignLeft().PaddingLeft(10).Text("Total Carats :").Bold().FontSize(7.5f);
+                                    table.Cell().Element(Td).AlignRight().Text(FormatCarat(totalWeight, ctFmt)).Bold().FontSize(7.5f);
+                                    table.Cell().ColumnSpan(2).Element(Td).AlignRight().PaddingRight(6).Text("US $ :").Bold().FontSize(7.5f);
+                                    table.Cell().Element(Td).AlignRight().Text(FormatMoney(totalAmount, dec)).Bold().FontSize(7.5f);
+
+                                    table.Cell().ColumnSpan(14).Text("");
+                                    table.Cell().Element(Td).Row(r =>
+                                    {
+                                        r.RelativeItem().AlignLeft().Text("+/- Amt").FontSize(6.8f);
+                                        r.RelativeItem().AlignRight().Text(FormatMoney(plusMinus, dec)).Bold().FontSize(7.2f);
+                                    });
+
+                                    table.Cell().ColumnSpan(14).Text("");
+                                    table.Cell().Element(Td).AlignRight().Text(FormatMoney(finalAmount, dec)).Bold().FontSize(7.8f);
+                                }
+                            });
+
+                            if (isLastPage)
+                            {
+                                col.Item().PaddingTop(24).Row(r =>
+                                {
+                                    r.RelativeItem().AlignCenter().Text(footerText).FontColor("#666666").FontSize(7.5f);
+                                    r.RelativeItem().AlignRight().Text("Signature   _______________________").Bold().FontSize(9.5f);
+                                });
+                            }
+                        });
+
+                        page.Footer().AlignRight().Text($"{idx + 1} / {pages.Count}").FontSize(7.8f);
+                    });
+                }
+            }).GeneratePdf();
+        }
+
+        // =========================================================================
+        // SOLITAIRE SALE — resolves DEFAULT SALE INVOICE PRINT FORMAT SOLITAIRE (registry.js rules)
+        // =========================================================================
+        private static byte[] BuildSolitaireSalePdf(
+            SolitaireSalePrintViewDto data,
+            CompanyEmailSettings company,
+            byte[]? logoBytes)
+        {
+            var items = data.Items ?? new List<SolitaireSalePrintItemDto>();
+            var rawFmt = !string.IsNullOrWhiteSpace(company.SolitaireSalePrintFormat)
+                ? company.SolitaireSalePrintFormat
+                : "Solitaire Sale Invoice USA_Format1";
+
+            var key = CollapseKey(rawFmt);
+
+            if (key.Contains("dubai"))
+                return BuildSolitaireSaleDubaiPdf(data, items, company, logoBytes, key);
+
+            if (key.Contains("india"))
+                return BuildSolitaireSaleIndiaPdf(data, items, company, logoBytes);
+
+            if (key.Contains("format2"))
+                return BuildSolitaireSaleUsaFormat2Pdf(data, items, company, logoBytes);
+
+            if (key == "solitairesaleinvoiceusa")
+                return BuildSolitaireSaleUsaClassicPdf(data, items, company, logoBytes);
+
+            // Default: Solitaire Sale Invoice USA_Format1
+            return BuildSolitaireSaleUsaFormat1Pdf(data, items, company, logoBytes);
+        }
+
+        /// <summary>Matches React solitaireSale/SaleUsaFormat1.js (Portrait Letter, 30 rows/page, 16-col stone table).</summary>
+        private static byte[] BuildSolitaireSaleUsaFormat1Pdf(
+            SolitaireSalePrintViewDto data,
+            List<SolitaireSalePrintItemDto> items,
+            CompanyEmailSettings company,
+            byte[]? logoBytes)
+        {
+            const int pageSize = 30;
+            var pages = PaginateFixed(items, pageSize);
+            int dec = company.AmountDecimals;
+            string ctFmt = company.SolitaireCaratFormat;
+
+            double totalWeight = items.Sum(i => i.Weight);
+            double totalAmount = items.Sum(i => i.Amount > 0 ? i.Amount : i.MasterCurrencyAmount);
+            string dateStr = FormatDateSlash(data.TrnDate);
+            string dueStr = CalcDueDate(data.TrnDate, data.DueDays, FormatDateSlash);
+            string conditions = !string.IsNullOrWhiteSpace(company.SaleConditions) ? company.SaleConditions : FallbackMemoConditions;
+            string footerText = string.IsNullOrWhiteSpace(company.CompanyFooter) ? "Powered by SoftOnCloud" : company.CompanyFooter;
+
+            return Document.Create(doc =>
+            {
+                for (int idx = 0; idx < pages.Count; idx++)
+                {
+                    var pageItems = pages[idx];
+                    bool isLastPage = idx == pages.Count - 1;
+                    int srNo = idx * pageSize;
+
+                    doc.Page(page =>
+                    {
+                        page.Size(PageSizes.Letter);
+                        page.MarginHorizontal(20);
+                        page.MarginVertical(18);
+                        page.DefaultTextStyle(x => x.FontSize(7.8f).FontFamily("Arial"));
+
+                        page.Content().Column(col =>
+                        {
+                            // Top Title Box
+                            col.Item().Border(1.2f).BorderColor("#484848").Row(row =>
+                            {
+                                row.ConstantItem(78).BorderRight(1.2f).BorderColor("#484848").Padding(4).AlignCenter().AlignMiddle().Element(c =>
+                                {
+                                    if (logoBytes != null && logoBytes.Length > 0)
+                                        c.MaxHeight(52).Image(logoBytes).FitArea();
+                                });
+                                row.RelativeItem().Column(c =>
+                                {
+                                    c.Item().PaddingVertical(6).AlignCenter().Text(company.CompanyName).Bold().FontSize(14f);
+                                    c.Item().BorderTop(1.2f).BorderColor("#484848").PaddingVertical(4).AlignCenter()
+                                        .Text("INVOICE").Bold().Underline().FontSize(11.5f);
+                                });
+                            });
+
+                            // Party + Invoice Meta Box
+                            col.Item().BorderLeft(1.2f).BorderRight(1.2f).BorderBottom(1.2f).BorderColor("#484848").Padding(6).Row(row =>
+                            {
+                                row.RelativeItem(5.8f).Column(c =>
+                                {
+                                    c.Item().Text(t => { t.Span("Party : ").Bold(); t.Span(data.PartyName ?? "-"); });
+                                    var addrLines = new[] { data.AddressLine1, data.AddressLine2, data.AddressLine3 }
+                                        .Where(s => !string.IsNullOrWhiteSpace(s))
+                                        .Select(s => s!.Trim())
+                                        .ToList();
+                                    if (addrLines.Count == 0)
+                                        addrLines = new[] { company.CompanyAddress, company.CompanyAddress1, company.CompanyAddress2 }
+                                            .Where(s => !string.IsNullOrWhiteSpace(s))
+                                            .Select(s => s.Trim())
+                                            .ToList();
+                                    if (addrLines.Count > 0)
+                                        c.Item().PaddingTop(2).Text(t => { t.Span("Address : ").Bold(); t.Span(string.Join(", ", addrLines)); });
+                                    if (!string.IsNullOrWhiteSpace(data.ShipVia))
+                                        c.Item().PaddingTop(2).Text(t => { t.Span("Ship Via : ").Bold(); t.Span(data.ShipVia); });
+                                });
+
+                                row.RelativeItem(4.2f).Column(c =>
+                                {
+                                    c.Item().Text(t => { t.Span("Date : ").Bold(); t.Span(string.IsNullOrWhiteSpace(dateStr) ? "-" : dateStr); });
+                                    c.Item().PaddingTop(2).Text(t => { t.Span("Due : ").Bold(); t.Span(string.IsNullOrWhiteSpace(dueStr) ? "-" : dueStr); });
+                                    c.Item().PaddingTop(2).Text(t => { t.Span("Invoice No : ").Bold(); t.Span(data.InvNo ?? "-"); });
+                                    if (!string.IsNullOrWhiteSpace(company.CompanyPhone) || !string.IsNullOrWhiteSpace(company.CompanyFax))
+                                        c.Item().PaddingTop(2).Text(t => { t.Span("Tel/Fax : ").Bold(); t.Span(!string.IsNullOrWhiteSpace(company.CompanyFax) ? company.CompanyFax : company.CompanyPhone); });
+                                });
+                            });
+
+                            // 16-col Stone Table
+                            col.Item().Table(table =>
+                            {
+                                table.ColumnsDefinition(cols =>
+                                {
+                                    cols.RelativeColumn(0.55f); // Sr No
+                                    cols.RelativeColumn(1.25f); // Item
+                                    cols.RelativeColumn(0.75f); // Shp
+                                    cols.RelativeColumn(0.85f); // Cts
+                                    cols.RelativeColumn(0.65f); // Col
+                                    cols.RelativeColumn(0.7f);  // Cla
+                                    cols.RelativeColumn(0.6f);  // Cut
+                                    cols.RelativeColumn(0.6f);  // Pol
+                                    cols.RelativeColumn(0.6f);  // Sym
+                                    cols.RelativeColumn(0.6f);  // FL
+                                    cols.RelativeColumn(0.95f); // Rapa
+                                    cols.RelativeColumn(0.75f); // Back
+                                    cols.RelativeColumn(1.0f);  // Rate
+                                    cols.RelativeColumn(1.15f); // Amt
+                                    cols.RelativeColumn(0.65f); // Lab
+                                    cols.RelativeColumn(1.35f); // CertificateNo
+                                });
+
+                                static IContainer Th(IContainer c) => c.Background("#D8D8D8").Border(0.6f).BorderColor("#484848").Padding(2).AlignCenter().AlignMiddle();
+                                static IContainer Td(IContainer c) => c.Border(0.5f).BorderColor("#484848").Padding(1.8f).AlignMiddle();
+
+                                table.Header(h =>
+                                {
+                                    foreach (var title in new[] { "Sr", "Item", "Shp", "Cts", "Col", "Cla", "Cut", "Pol", "Sym", "FL", "Rapa", "Back", "Rate", "Amt", "Lab", "CertificateNo" })
+                                        h.Cell().Element(Th).Text(title).Bold().FontSize(6.2f);
+                                });
+
+                                foreach (var item in pageItems)
+                                {
+                                    srNo++;
+                                    double rap = item.MRP > 0 ? item.MRP : item.Rate;
+                                    double pricePerCt = item.PricePerCarat > 0 ? item.PricePerCarat : item.Rate;
+                                    double amt = item.Amount > 0 ? item.Amount : item.MasterCurrencyAmount;
+
+                                    table.Cell().Element(Td).AlignCenter().Text(srNo.ToString(CultureInfo.InvariantCulture)).FontSize(6.2f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.StockNo ?? "-").FontSize(6.2f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.ShapeId ?? "").FontSize(6.2f);
+                                    table.Cell().Element(Td).AlignRight().Text(FormatCarat(item.Weight, ctFmt)).FontSize(6.2f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.ColorId ?? "").FontSize(6.2f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.ClarityId ?? "").FontSize(6.2f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.PropId ?? "").FontSize(6.2f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.PolishId ?? "").FontSize(6.2f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.SymId ?? "").FontSize(6.2f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.FLId ?? "").FontSize(6.2f);
+                                    table.Cell().Element(Td).AlignRight().Text(FormatMoney(rap, dec)).FontSize(6.2f);
+                                    table.Cell().Element(Td).AlignRight().Text(FormatBack(item.Back)).FontSize(6.2f);
+                                    table.Cell().Element(Td).AlignRight().Text(FormatMoney(pricePerCt, dec)).FontSize(6.2f);
+                                    table.Cell().Element(Td).AlignRight().Text(FormatMoney(amt, dec)).FontSize(6.2f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.CertId ?? "").FontSize(6.2f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.CertificateNo ?? "").FontSize(6f);
+                                }
+
+                                if (isLastPage)
+                                {
+                                    static IContainer Tot(IContainer c) => c.Border(0.8f).BorderColor("#484848").Padding(2.5f).AlignMiddle();
+                                    table.Cell().ColumnSpan(3).Element(Tot).AlignCenter().Text("Total :").Bold().FontSize(7.5f);
+                                    table.Cell().Element(Tot).AlignCenter().Text(FormatCarat(totalWeight, ctFmt)).FontSize(7.5f);
+                                    table.Cell().ColumnSpan(9).Element(Tot).Text("");
+                                    table.Cell().Element(Tot).AlignCenter().Text(FormatMoney(totalAmount, dec)).FontSize(7.5f);
+                                    table.Cell().ColumnSpan(2).Element(Tot).Text("");
+                                }
+                            });
+
+                            if (isLastPage)
+                            {
+                                col.Item().PaddingTop(6).LineHorizontal(1.2f).LineColor(Colors.Black);
+                                col.Item().PaddingTop(4).Text("GOODS SOLD & DELIVERED IN HONG KONG , GOODS ONCE SOLD ARE NOT RETURNABLE").Bold().FontSize(7.8f);
+                                col.Item().PaddingTop(6).Table(bt =>
+                                {
+                                    bt.ColumnsDefinition(cols => { cols.ConstantColumn(105); cols.RelativeColumn(); });
+                                    bt.Cell().ColumnSpan(2).PaddingBottom(2).Text("PAYMENT INFORMATION:").Bold().FontSize(8.5f);
+                                    void RowItem(string label, string? val)
+                                    {
+                                        bt.Cell().PaddingVertical(1).Text(label).FontSize(8.2f);
+                                        bt.Cell().PaddingVertical(1).Text(val ?? "").FontSize(8.2f);
+                                    }
+                                    RowItem("Company Name :", company.CompanyName);
+                                    RowItem("Account Number :", data.BankAccNo);
+                                    RowItem("Bank Name :", data.bnm);
+                                    RowItem("Bank Address :", data.BankAddress1);
+                                });
+                                col.Item().PaddingTop(8).Text(conditions).Bold().FontSize(6.8f).Justify();
+                                col.Item().PaddingTop(14).Row(r =>
+                                {
+                                    r.RelativeItem().AlignCenter().Column(c =>
+                                    {
+                                        c.Item().AlignCenter().Text("Buyer's Confirmation").Bold().FontSize(8.5f);
+                                        c.Item().PaddingTop(20).AlignCenter().Text("(Chop & Signature)").Bold().FontSize(8f);
+                                    });
+                                    r.RelativeItem().AlignCenter().Column(c =>
+                                    {
+                                        c.Item().AlignCenter().Text(company.CompanyName).Bold().FontSize(8.5f);
+                                        c.Item().PaddingTop(20).AlignCenter().Text("Authorized Signature(s)").Bold().FontSize(8f);
+                                    });
+                                });
+                                col.Item().PaddingTop(6).LineHorizontal(1.2f).LineColor(Colors.Black);
+                            }
+                        });
+
+                        page.Footer().AlignRight().Text($"{idx + 1} / {pages.Count}").FontSize(7.5f);
+                    });
+                }
+            }).GeneratePdf();
+        }
+
+        /// <summary>Matches React solitaireSale/SaleUsaFormat2.js (Portrait Letter, 25 rows/page, description layout).</summary>
+        private static byte[] BuildSolitaireSaleUsaFormat2Pdf(
+            SolitaireSalePrintViewDto data,
+            List<SolitaireSalePrintItemDto> items,
+            CompanyEmailSettings company,
+            byte[]? logoBytes)
+        {
+            const int pageSize = 25;
+            var pages = PaginateFixed(items, pageSize);
+            int dec = company.AmountDecimals;
+            string ctFmt = company.SolitaireCaratFormat;
+
+            int totalQty = items.Sum(i => i.Qty > 0 ? i.Qty : 1);
+            double totalWeight = items.Sum(i => i.Weight);
+            double totalAmount = items.Sum(i => i.MasterCurrencyAmount > 0 ? i.MasterCurrencyAmount : i.Amount);
+            string dateStr = FormatDateSlash(data.TrnDate);
+            string dueStr = CalcDueDate(data.TrnDate, data.DueDays, FormatDateSlash);
+            string conditions = !string.IsNullOrWhiteSpace(company.SaleConditions) ? company.SaleConditions : FallbackMemoConditions;
+            string footerText = string.IsNullOrWhiteSpace(company.CompanyFooter) ? "Powered by SoftOnCloud" : company.CompanyFooter;
+
+            return Document.Create(doc =>
+            {
+                for (int idx = 0; idx < pages.Count; idx++)
+                {
+                    var pageItems = pages[idx];
+                    bool isLastPage = idx == pages.Count - 1;
+                    int srNo = idx * pageSize;
+
+                    doc.Page(page =>
+                    {
+                        page.Size(PageSizes.Letter);
+                        page.MarginHorizontal(26);
+                        page.MarginVertical(20);
+                        page.DefaultTextStyle(x => x.FontSize(8.2f).FontFamily("Arial"));
+
+                        page.Content().Column(col =>
+                        {
+                            // Header
+                            col.Item().Row(row =>
+                            {
+                                if (logoBytes != null && logoBytes.Length > 0)
+                                    row.ConstantItem(66).PaddingRight(8).AlignTop().Image(logoBytes).FitArea();
+
+                                row.RelativeItem(5.5f).Column(c =>
+                                {
+                                    if (!string.IsNullOrWhiteSpace(company.CompanyName)) c.Item().Text(company.CompanyName).Bold().FontSize(11.5f);
+                                    if (!string.IsNullOrWhiteSpace(company.CompanyAddress)) c.Item().Text(company.CompanyAddress).FontSize(8f);
+                                    if (!string.IsNullOrWhiteSpace(company.CompanyAddress1)) c.Item().Text(company.CompanyAddress1).FontSize(8f);
+                                    if (!string.IsNullOrWhiteSpace(company.CompanyAddress2)) c.Item().Text(company.CompanyAddress2).FontSize(8f);
+                                    if (!string.IsNullOrWhiteSpace(company.CompanyPhone)) c.Item().PaddingTop(2).Text($"Tel: {company.CompanyPhone}").FontSize(8f);
+                                    if (!string.IsNullOrWhiteSpace(company.CompanyEmail)) c.Item().Text($"Email: {company.CompanyEmail}").FontSize(8f);
+                                });
+
+                                row.RelativeItem(3.5f).Column(c =>
+                                {
+                                    c.Item().Text("INVOICE").Bold().FontSize(16f);
+                                    c.Item().PaddingTop(4).Text(t => { t.Span("Date : ").Bold(); t.Span(string.IsNullOrWhiteSpace(dateStr) ? "-" : dateStr); });
+                                    c.Item().PaddingTop(2).Text(t => { t.Span("Invoice # : ").Bold(); t.Span(data.InvNo ?? "-"); });
+                                    c.Item().PaddingTop(2).Text(t => { t.Span("Due Date : ").Bold(); t.Span(string.IsNullOrWhiteSpace(dueStr) ? "-" : dueStr); });
+                                });
+                            });
+
+                            // Bill To & Ship To
+                            col.Item().PaddingTop(8).Row(row =>
+                            {
+                                void RenderBox(IContainer box, string heading)
+                                {
+                                    box.Border(0.8f).BorderColor(Colors.Black).Padding(6).Column(c =>
+                                    {
+                                        c.Item().Text(heading).Bold().FontSize(8.5f);
+                                        c.Item().PaddingTop(2).Text(data.PartyName ?? "-").Bold().FontSize(8.5f);
+                                        if (!string.IsNullOrWhiteSpace(data.AddressLine1)) c.Item().Text(data.AddressLine1).FontSize(7.8f);
+                                        if (!string.IsNullOrWhiteSpace(data.AddressLine2)) c.Item().Text(data.AddressLine2).FontSize(7.8f);
+                                        if (!string.IsNullOrWhiteSpace(data.AddressLine3)) c.Item().Text(data.AddressLine3).FontSize(7.8f);
+                                    });
+                                }
+                                row.RelativeItem().Element(c => RenderBox(c, "Bill To:"));
+                                row.ConstantItem(12);
+                                row.RelativeItem().Element(c => RenderBox(c, "Ship To:"));
+                            });
+
+                            if (!string.IsNullOrWhiteSpace(company.Information))
+                                col.Item().PaddingTop(6).Text(company.Information).FontSize(7f).Justify();
+
+                            // Meta Strip (5 columns matching SaleUsaFormat2.js)
+                            col.Item().PaddingTop(6).Table(meta =>
+                            {
+                                meta.ColumnsDefinition(cols => { for (int i = 0; i < 5; i++) cols.RelativeColumn(); });
+                                static IContainer MTh(IContainer c) => c.Background("#BFBFBF").Border(0.6f).BorderColor(Colors.Black).Padding(2.5f).AlignCenter();
+                                static IContainer MTd(IContainer c) => c.Border(0.6f).BorderColor(Colors.Black).Padding(2.5f).MinHeight(14).AlignCenter();
+
+                                foreach (var h in new[] { "CONTACT", "SALES PERSON", "CUST ORDER #", "SHIP VIA", "TRACKING #" })
+                                    meta.Cell().Element(MTh).Text(h).Bold().FontSize(7.2f);
+
+                                meta.Cell().Element(MTd).Text("").FontSize(7.5f);
+                                meta.Cell().Element(MTd).Text(data.SalesPersons ?? "").FontSize(7.5f);
+                                meta.Cell().Element(MTd).Text("").FontSize(7.5f);
+                                meta.Cell().Element(MTd).Text(data.ShipVia ?? "").FontSize(7.5f);
+                                meta.Cell().Element(MTd).Text(data.Tracking ?? "").FontSize(7.5f);
+                            });
+
+                            // 8-col Items Table matching SaleUsaFormat2.js
+                            col.Item().PaddingTop(6).Table(table =>
+                            {
+                                table.ColumnsDefinition(cols =>
+                                {
+                                    cols.RelativeColumn(0.65f); // Sr No
+                                    cols.RelativeColumn(1.1f);  // MemoNo
+                                    cols.RelativeColumn(1.15f); // Stock #
+                                    cols.RelativeColumn(0.65f); // QTY
+                                    cols.RelativeColumn(0.95f); // WT.
+                                    cols.RelativeColumn(2.8f);  // DESCRIPTION
+                                    cols.RelativeColumn(1.25f); // Price/Carat
+                                    cols.RelativeColumn(1.35f); // Amount US $
+                                });
+
+                                static IContainer Th(IContainer c) => c.Background("#BFBFBF").Border(0.6f).BorderColor(Colors.Black).Padding(3).AlignCenter().AlignMiddle();
+                                static IContainer Td(IContainer c) => c.BorderLeft(0.6f).BorderRight(0.6f).BorderBottom(0.3f).BorderColor("#BDBDBD").Padding(2.5f).AlignMiddle();
+
+                                table.Header(h =>
+                                {
+                                    foreach (var title in new[] { "Sr No", "MemoNo", "Stock #", "QTY", "WT.", "DESCRIPTION", "Price/Carat", "Amount US $" })
+                                        h.Cell().Element(Th).Text(title).Bold().FontSize(7.2f);
+                                });
+
+                                foreach (var item in pageItems)
+                                {
+                                    srNo++;
+                                    int qty = item.Qty > 0 ? item.Qty : 1;
+                                    double rate = item.PricePerCarat > 0 ? item.PricePerCarat : item.Rate;
+                                    double amt = item.MasterCurrencyAmount > 0 ? item.MasterCurrencyAmount : item.Amount;
+                                    string desc = BuildSolitaireDescription(item.Description, item.StockNo, item.ShapeId, item.ColorId, item.ClarityId, item.PropId, item.PolishId, item.SymId, item.FLId, item.CertId, item.CertificateNo);
+
+                                    table.Cell().Element(Td).AlignCenter().Text(srNo.ToString(CultureInfo.InvariantCulture)).FontSize(7.4f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.MemoNo ?? "").FontSize(7.4f);
+                                    table.Cell().Element(Td).AlignLeft().PaddingLeft(4).Text(item.StockNo ?? "-").FontSize(7.4f);
+                                    table.Cell().Element(Td).AlignCenter().Text(qty.ToString(CultureInfo.InvariantCulture)).FontSize(7.4f);
+                                    table.Cell().Element(Td).AlignRight().Text(FormatCarat(item.Weight, ctFmt)).FontSize(7.4f);
+                                    table.Cell().Element(Td).AlignLeft().Text(desc).FontSize(7.2f);
+                                    table.Cell().Element(Td).AlignRight().Text(FormatMoney(rate, dec)).FontSize(7.4f);
+                                    table.Cell().Element(Td).AlignRight().Text(FormatMoney(amt, dec)).FontSize(7.4f);
+                                }
+
+                                if (isLastPage)
+                                {
+                                    static IContainer Tot(IContainer c) => c.Border(0.7f).BorderColor(Colors.Black).Padding(3).AlignTop();
+                                    table.Cell().ColumnSpan(3).Element(Tot).Text("");
+                                    table.Cell().Element(Tot).AlignRight().Text(totalQty.ToString(CultureInfo.InvariantCulture)).FontSize(8f);
+                                    table.Cell().Element(Tot).AlignRight().Text(FormatCarat(totalWeight, ctFmt)).FontSize(8f);
+                                    table.Cell().Element(Tot).AlignLeft().Text("Terms: Due upon receipt").Bold().FontSize(7.8f);
+                                    table.Cell().Element(Tot).AlignLeft().Column(sc =>
+                                    {
+                                        sc.Item().Text("Sub Total").FontSize(7.6f);
+                                        sc.Item().PaddingTop(2).Text("Charges").FontSize(7.6f);
+                                        sc.Item().PaddingTop(2).Text("Discount").FontSize(7.6f);
+                                        sc.Item().PaddingTop(3).Text("TOTAL").Bold().FontSize(9f);
+                                    });
+                                    table.Cell().Element(Tot).AlignRight().Column(vc =>
+                                    {
+                                        vc.Item().AlignRight().Text(FormatMoney(totalAmount, dec)).FontSize(8f);
+                                        vc.Item().PaddingTop(2).AlignRight().Text(" ").FontSize(8f);
+                                        vc.Item().PaddingTop(2).AlignRight().Text(" ").FontSize(8f);
+                                        vc.Item().PaddingTop(3).AlignRight().Text(FormatMoney(totalAmount, dec)).Bold().FontSize(8.5f);
+                                    });
+                                }
+                            });
+
+                            if (isLastPage)
+                            {
+                                col.Item().PaddingTop(8).Column(c =>
+                                {
+                                    c.Item().Text("Payment Instruction:").Bold().FontSize(8.5f);
+                                    if (!string.IsNullOrWhiteSpace(company.CompanyName)) c.Item().Text(company.CompanyName).FontSize(8f);
+                                    if (!string.IsNullOrWhiteSpace(company.CompanyAddress)) c.Item().Text(company.CompanyAddress).FontSize(8f);
+                                    c.Item().PaddingTop(3).Table(bt =>
+                                    {
+                                        bt.ColumnsDefinition(cols => { cols.ConstantColumn(110); cols.RelativeColumn(); });
+                                        void BankRow(string k, string? v, bool boldKey = false)
+                                        {
+                                            var keyCell = bt.Cell().PaddingVertical(1).Text(k).FontSize(8f);
+                                            if (boldKey) keyCell.Bold();
+                                            bt.Cell().PaddingVertical(1).Text(v ?? "").Bold().FontSize(8f);
+                                        }
+                                        BankRow("Bank Name :", data.bnm);
+                                        BankRow("Account No :", data.BankAccNo);
+                                        BankRow("Routing Number :", data.ABARoutingNumber);
+                                        BankRow("Swift Code :", data.SwiftCode, boldKey: true);
+                                        BankRow("ZELLE Id :", data.ZelleID, boldKey: true);
+                                    });
+                                });
+
+                                col.Item().PaddingTop(8).Row(r =>
+                                {
+                                    r.AutoItem().Text("Signature:   ").FontSize(8.5f);
+                                    r.ConstantItem(200).AlignBottom().PaddingBottom(2).LineHorizontal(0.75f).LineColor(Colors.Black);
+                                });
+                                col.Item().PaddingTop(6).Text(conditions).FontSize(7f).Justify();
+                            }
+                        });
+
+                        page.Footer().Row(r =>
+                        {
+                            r.RelativeItem().AlignLeft().Text(footerText).FontSize(7.8f);
+                            r.RelativeItem().AlignRight().Text($"{idx + 1}").FontSize(7.8f);
+                        });
+                    });
+                }
+            }).GeneratePdf();
+        }
+
+        /// <summary>Matches React solitaireSale/SaleUsaFormat.js (Portrait Letter, 20 rows/page, 16-col stone table + Payment Instruction).</summary>
+        private static byte[] BuildSolitaireSaleUsaClassicPdf(
+            SolitaireSalePrintViewDto data,
+            List<SolitaireSalePrintItemDto> items,
+            CompanyEmailSettings company,
+            byte[]? logoBytes)
+        {
+            const int pageSize = 20;
+            var pages = PaginateFixed(items, pageSize);
+            int dec = company.AmountDecimals;
+            string ctFmt = company.SolitaireCaratFormat;
+
+            double totalWeight = items.Sum(i => i.Weight);
+            double totalAmount = items.Sum(i => i.MasterCurrencyAmount > 0 ? i.MasterCurrencyAmount : i.Amount);
+            double plusMinus = data.PlusMinusAmount * (data.BaseRate > 0 ? data.BaseRate : 1);
+            double finalAmount = data.FinalAmount > 0 ? data.FinalAmount : (totalAmount + plusMinus);
+            string dateStr = FormatDateMmm(data.TrnDate);
+            string dueStr = FormatDateMmm(data.DueDate);
+            string printedStr = FormatDateMmm(!string.IsNullOrWhiteSpace(data.RoundDate) ? data.RoundDate : DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+
+            return Document.Create(doc =>
+            {
+                for (int idx = 0; idx < pages.Count; idx++)
+                {
+                    var pageItems = pages[idx];
+                    bool isLastPage = idx == pages.Count - 1;
+                    int srNo = idx * pageSize;
+
+                    doc.Page(page =>
+                    {
+                        page.Size(PageSizes.Letter);
+                        page.MarginHorizontal(22);
+                        page.MarginVertical(18);
+                        page.DefaultTextStyle(x => x.FontSize(8.2f).FontFamily("Verdana"));
+
+                        page.Content().Column(col =>
+                        {
+                            // Header
+                            col.Item().Row(row =>
+                            {
+                                row.RelativeItem(5.5f).Column(c =>
+                                {
+                                    if (logoBytes != null && logoBytes.Length > 0)
+                                        c.Item().Width(72).MaxHeight(58).Image(logoBytes).FitArea();
+                                    if (!string.IsNullOrWhiteSpace(company.CompanyName))
+                                        c.Item().PaddingTop(4).Text(company.CompanyName).Bold().FontSize(10f);
+                                    if (!string.IsNullOrWhiteSpace(company.CompanyAddress))
+                                        c.Item().Text(company.CompanyAddress).FontSize(8f);
+                                    if (!string.IsNullOrWhiteSpace(company.CompanyAddress1))
+                                        c.Item().Text(company.CompanyAddress1).FontSize(8f);
+                                    if (!string.IsNullOrWhiteSpace(company.CompanyAddress2))
+                                        c.Item().Text(company.CompanyAddress2).FontSize(8f);
+                                    if (!string.IsNullOrWhiteSpace(company.CompanyPhone))
+                                        c.Item().Text(t => { t.Span("Phone : ").Bold().FontSize(8f); t.Span(company.CompanyPhone).FontSize(8f); });
+                                    if (!string.IsNullOrWhiteSpace(company.CompanyEmail))
+                                        c.Item().Text(t => { t.Span("E-Mail : ").Bold().FontSize(8f); t.Span(company.CompanyEmail).FontSize(8f); });
+                                });
+
+                                row.RelativeItem(4.5f).AlignRight().Column(c =>
+                                {
+                                    c.Item().AlignRight().Text("INVOICE").Bold().FontSize(15f);
+                                    c.Item().PaddingTop(4).Table(t =>
+                                    {
+                                        t.ColumnsDefinition(cols => { cols.RelativeColumn(5); cols.RelativeColumn(5); });
+                                        static IContainer KCell(IContainer x) => x.Border(0.9f).BorderColor("#A2A1A1").PaddingLeft(14).PaddingVertical(3.5f).AlignLeft();
+                                        static IContainer VCell(IContainer x) => x.Border(0.9f).BorderColor("#A2A1A1").PaddingHorizontal(6).PaddingVertical(3.5f).AlignCenter();
+
+                                        t.Cell().Element(KCell).Text("Date").Bold().FontSize(9f);
+                                        t.Cell().Element(VCell).Text(string.IsNullOrWhiteSpace(dateStr) ? "-" : dateStr).FontSize(9f);
+                                        t.Cell().Element(KCell).Text("Invoice #").Bold().FontSize(9f);
+                                        t.Cell().Element(VCell).Text(data.InvNo ?? "-").FontSize(9f);
+                                        t.Cell().Element(KCell).Text("Printed on").Bold().FontSize(9f);
+                                        t.Cell().Element(VCell).Text(printedStr).FontSize(9f);
+                                    });
+                                });
+                            });
+
+                            // Bill To & Ship To
+                            col.Item().PaddingTop(8).Row(row =>
+                            {
+                                void RenderParty(IContainer box, string heading)
+                                {
+                                    box.Border(0.9f).BorderColor("#A2A1A1").Column(c =>
+                                    {
+                                        c.Item().Background("#BFBFBF").BorderBottom(0.9f).BorderColor("#8F8F8F").Padding(3.5f).AlignCenter().Text(heading).Bold().FontSize(9f);
+                                        c.Item().Padding(6).MinHeight(64).Column(p =>
+                                        {
+                                            p.Item().PaddingBottom(2).Text(data.PartyName ?? "-").Bold().FontSize(9.5f);
+                                            if (!string.IsNullOrWhiteSpace(data.AddressLine1)) p.Item().Text(data.AddressLine1).FontSize(8f);
+                                            if (!string.IsNullOrWhiteSpace(data.AddressLine2)) p.Item().Text(data.AddressLine2).FontSize(8f);
+                                            if (!string.IsNullOrWhiteSpace(data.AddressLine3)) p.Item().Text(data.AddressLine3).FontSize(8f);
+                                        });
+                                    });
+                                }
+                                row.RelativeItem(4.4f).Element(c => RenderParty(c, "Bill To"));
+                                row.RelativeItem(1.2f);
+                                row.RelativeItem(4.4f).Element(c => RenderParty(c, "Ship To"));
+                            });
+
+                            // 6-col Meta Strip
+                            col.Item().PaddingTop(8).Table(meta =>
+                            {
+                                meta.ColumnsDefinition(cols => { for (int i = 0; i < 6; i++) cols.RelativeColumn(); });
+                                static IContainer MTh(IContainer c) => c.Background("#BFBFBF").Border(0.9f).BorderColor("#A2A1A1").Padding(3.5f).AlignCenter();
+                                static IContainer MTd(IContainer c) => c.Border(0.9f).BorderColor("#A2A1A1").Padding(3.5f).MinHeight(18).AlignCenter().AlignMiddle();
+
+                                foreach (var h in new[] { "Sales Person", "Terms", "Due Date", "Ship Via", "Ship Date", "Tracking No" })
+                                    meta.Cell().Element(MTh).Text(h).Bold().FontSize(7.2f);
+
+                                meta.Cell().Element(MTd).Text(data.SalesPersons ?? "").FontSize(7.5f);
+                                meta.Cell().Element(MTd).Text(data.DueDays.ToString(CultureInfo.InvariantCulture)).FontSize(7.5f);
+                                meta.Cell().Element(MTd).Text(dueStr).FontSize(7.5f);
+                                meta.Cell().Element(MTd).Text(data.ShipVia ?? "").FontSize(7.5f);
+                                meta.Cell().Element(MTd).Text("").FontSize(7.5f);
+                                meta.Cell().Element(MTd).Text(data.Tracking ?? "").FontSize(7.5f);
+                            });
+
+                            // 16-col Stone Table matching SaleUsaFormat.js
+                            col.Item().PaddingTop(6).Table(table =>
+                            {
+                                table.ColumnsDefinition(cols =>
+                                {
+                                    cols.RelativeColumn(0.6f);  // Sr No
+                                    cols.RelativeColumn(1.1f);  // StoneID
+                                    cols.RelativeColumn(1.0f);  // MemoNo
+                                    cols.RelativeColumn(0.7f);  // Lab
+                                    cols.RelativeColumn(1.3f);  // CertNo
+                                    cols.RelativeColumn(0.7f);  // Shp
+                                    cols.RelativeColumn(0.65f); // Col
+                                    cols.RelativeColumn(0.7f);  // Cla
+                                    cols.RelativeColumn(0.6f);  // Cut
+                                    cols.RelativeColumn(0.6f);  // Pol
+                                    cols.RelativeColumn(0.6f);  // Sym
+                                    cols.RelativeColumn(0.55f); // FL
+                                    cols.RelativeColumn(0.85f); // Cts
+                                    cols.RelativeColumn(1.0f);  // Rate
+                                    cols.RelativeColumn(0.75f); // Back
+                                    cols.RelativeColumn(1.25f); // Amt
+                                });
+
+                                static IContainer Th(IContainer c) => c.Background("#BFBFBF").Border(0.9f).BorderColor("#A2A1A1").Padding(2.5f).AlignCenter().AlignMiddle();
+                                static IContainer Td(IContainer c) => c.Border(0.8f).BorderColor("#A2A1A1").Padding(2.2f).AlignMiddle();
+
+                                table.Header(h =>
+                                {
+                                    foreach (var title in new[] { "Sr No", "StoneID", "MemoNo", "Lab", "CertNo", "Shp", "Col", "Cla", "Cut", "Pol", "Sym", "FL", "Cts", "Rate", "Back", "Amt" })
+                                        h.Cell().Element(Th).Text(title).Bold().FontSize(6.2f);
+                                });
+
+                                foreach (var item in pageItems)
+                                {
+                                    srNo++;
+                                    double rate = item.Rate > 0 ? item.Rate : item.PricePerCarat;
+                                    double amt = item.MasterCurrencyAmount > 0 ? item.MasterCurrencyAmount : item.Amount;
+
+                                    table.Cell().Element(Td).AlignCenter().Text(srNo.ToString(CultureInfo.InvariantCulture)).FontSize(6.4f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.StockNo ?? "").FontSize(6.4f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.MemoNo ?? "").FontSize(6.4f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.CertId ?? "").FontSize(6.4f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.CertificateNo ?? "").FontSize(6.2f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.ShapeId ?? "").FontSize(6.4f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.ColorId ?? "").FontSize(6.4f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.ClarityId ?? "").FontSize(6.4f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.PropId ?? "").FontSize(6.4f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.PolishId ?? "").FontSize(6.4f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.SymId ?? "").FontSize(6.4f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.FLId ?? "").FontSize(6.4f);
+                                    table.Cell().Element(Td).AlignCenter().Text(FormatCarat(item.Weight, ctFmt)).FontSize(6.4f);
+                                    table.Cell().Element(Td).AlignCenter().Text(FormatMoney(rate, dec)).FontSize(6.4f);
+                                    table.Cell().Element(Td).AlignCenter().Text(FormatBack(item.Back)).FontSize(6.4f);
+                                    table.Cell().Element(Td).AlignCenter().Text(FormatMoney(amt, dec)).FontSize(6.4f);
+                                }
+
+                                if (isLastPage)
+                                {
+                                    table.Cell().ColumnSpan(13).Element(Td).PaddingHorizontal(8).Row(r =>
+                                    {
+                                        r.RelativeItem().AlignLeft().Text("Total Carats :").Bold().FontSize(8f);
+                                        r.RelativeItem().AlignRight().Text(FormatCarat(totalWeight, ctFmt)).Bold().FontSize(8.5f);
+                                    });
+                                    table.Cell().ColumnSpan(3).Element(Td).PaddingHorizontal(6).Row(r =>
+                                    {
+                                        r.RelativeItem().AlignLeft().Text("US $ :").Bold().FontSize(7.2f);
+                                        r.RelativeItem().AlignRight().Text(FormatMoney(totalAmount, dec)).Bold().FontSize(8f);
+                                    });
+
+                                    table.Cell().ColumnSpan(14).Text("");
+                                    table.Cell().ColumnSpan(2).Element(Td).PaddingHorizontal(4).Row(r =>
+                                    {
+                                        r.RelativeItem().AlignLeft().Text("+/- Amt").Bold().FontSize(6.8f);
+                                        r.RelativeItem().AlignRight().Text(FormatMoney(plusMinus, dec)).Bold().FontSize(7.5f);
+                                    });
+
+                                    table.Cell().ColumnSpan(14).Text("");
+                                    table.Cell().ColumnSpan(2).Element(Td).PaddingHorizontal(4).AlignRight().Text(FormatMoney(finalAmount, dec)).Bold().FontSize(8.5f);
+                                }
+                            });
+
+                            if (isLastPage)
+                            {
+                                col.Item().PaddingTop(24).Row(r =>
+                                {
+                                    r.RelativeItem(6).Column(c =>
+                                    {
+                                        c.Item().PaddingBottom(8).Text("Payment Instruction:").Bold().FontSize(9.5f);
+                                        c.Item().Table(bt =>
+                                        {
+                                            bt.ColumnsDefinition(cols => { cols.ConstantColumn(125); cols.RelativeColumn(); });
+                                            void BankRow(string k, string? v)
+                                            {
+                                                bt.Cell().PaddingVertical(1.5f).Text(k).Bold().FontSize(8.2f);
+                                                bt.Cell().PaddingVertical(1.5f).Text(v ?? "").FontSize(8.2f);
+                                            }
+                                            BankRow("Bank Name :", data.bnm);
+                                            BankRow("Account No :", data.BankAccNo);
+                                            BankRow("ABA Routing Number :", data.ABARoutingNumber);
+                                            BankRow("Swift Code :", data.SwiftCode);
+                                            BankRow("ZELLE Id :", data.ZelleID);
+                                        });
+                                    });
+
+                                    r.RelativeItem(4).AlignBottom().AlignRight().Row(sr =>
+                                    {
+                                        sr.AutoItem().PaddingRight(8).Text("Signature").Bold().FontSize(9.5f);
+                                        sr.ConstantItem(130).AlignBottom().PaddingBottom(2).LineHorizontal(0.8f).LineColor(Colors.Black);
+                                    });
+                                });
+                            }
+                        });
+
+                        page.Footer().AlignRight().Text($"Page {idx + 1} of {pages.Count}").FontSize(9f);
+                    });
+                }
+            }).GeneratePdf();
+        }
+
+        /// <summary>Matches React solitaireSale/SaleIndiaFormat.js (Portrait Letter, 15 rows/page, GST summary + Payment Instruction + Signature).</summary>
+        private static byte[] BuildSolitaireSaleIndiaPdf(
+            SolitaireSalePrintViewDto data,
+            List<SolitaireSalePrintItemDto> items,
+            CompanyEmailSettings company,
+            byte[]? logoBytes)
+        {
+            const int pageSize = 15;
+            var pages = PaginateFixed(items, pageSize);
+            int dec = company.AmountDecimals;
+            string ctFmt = company.SolitaireCaratFormat;
+
+            double totalWeight = items.Sum(i => i.Weight);
+            double totalAmount = items.Sum(i => i.MasterCurrencyAmount > 0 ? i.MasterCurrencyAmount : i.Amount);
+            double plusMinus = data.PlusMinusAmount * (data.BaseRate > 0 ? data.BaseRate : 1);
+            double finalAmount = data.FinalAmount > 0 ? data.FinalAmount : (totalAmount + data.CGSTAmount + data.SGSTAmount + data.IGSTAmount + plusMinus);
+
+            string dateStr = FormatDateMmm(data.TrnDate);
+            string dueStr = FormatDateMmm(data.DueDate);
+            string printedStr = FormatDateMmm(!string.IsNullOrWhiteSpace(data.RoundDate) ? data.RoundDate : DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            string information = company.Information ?? string.Empty;
+
+            return Document.Create(doc =>
+            {
+                for (int idx = 0; idx < pages.Count; idx++)
+                {
+                    var pageItems = pages[idx];
+                    bool isLastPage = idx == pages.Count - 1;
+                    int srNo = idx * pageSize;
+
+                    doc.Page(page =>
+                    {
+                        page.Size(PageSizes.Letter);
+                        page.MarginHorizontal(22);
+                        page.MarginVertical(18);
+                        page.DefaultTextStyle(x => x.FontSize(8.2f).FontFamily("Verdana"));
+
+                        page.Content().Column(col =>
+                        {
+                            // Header: Left (Logo + Company Name + Address + Phone/Pan + E-Mail/GST) | Right (INVOICE + Date/Invoice#/Printed on)
+                            col.Item().Row(row =>
+                            {
+                                row.RelativeItem(5.5f).Column(c =>
+                                {
+                                    if (logoBytes != null && logoBytes.Length > 0)
+                                        c.Item().Width(72).MaxHeight(58).Image(logoBytes).FitArea();
+                                    if (!string.IsNullOrWhiteSpace(company.CompanyName))
+                                        c.Item().PaddingTop(8).Text(company.CompanyName).Bold().FontSize(9.5f);
+                                    if (!string.IsNullOrWhiteSpace(company.CompanyAddress))
+                                        c.Item().PaddingBottom(6).Text(company.CompanyAddress).Bold().FontSize(8.5f);
+
+                                    c.Item().Table(ct =>
+                                    {
+                                        ct.ColumnsDefinition(cols =>
+                                        {
+                                            cols.ConstantColumn(44);
+                                            cols.RelativeColumn(5);
+                                            cols.ConstantColumn(30);
+                                            cols.RelativeColumn(5);
+                                        });
+                                        ct.Cell().PaddingVertical(2).Text("Phone :").Bold().FontSize(8.2f);
+                                        ct.Cell().PaddingVertical(2).Text(company.CompanyPhone ?? "").Bold().FontSize(8.2f);
+                                        ct.Cell().PaddingVertical(2).Text("Pan :").Bold().FontSize(8.2f);
+                                        ct.Cell().PaddingVertical(2).Text(company.CompanyPANNo ?? "").Bold().FontSize(8.2f);
+
+                                        ct.Cell().PaddingVertical(2).Text("E-Mail :").Bold().FontSize(8.2f);
+                                        ct.Cell().PaddingVertical(2).Text(company.CompanyEmail ?? "").Bold().FontSize(8.2f);
+                                        ct.Cell().PaddingVertical(2).Text("GST :").Bold().FontSize(8.2f);
+                                        ct.Cell().PaddingVertical(2).Text(company.CompanyGSTNo ?? "").Bold().FontSize(8.2f);
+                                    });
+                                });
+
+                                row.RelativeItem(4.5f).AlignRight().Column(c =>
+                                {
+                                    c.Item().AlignRight().Text("INVOICE").Bold().FontSize(15f);
+                                    c.Item().PaddingTop(4).Table(t =>
+                                    {
+                                        t.ColumnsDefinition(cols => { cols.RelativeColumn(5); cols.RelativeColumn(5); });
+                                        static IContainer KCell(IContainer x) => x.Border(0.9f).BorderColor("#A2A1A1").PaddingLeft(18).PaddingVertical(4).AlignLeft();
+                                        static IContainer VCell(IContainer x) => x.Border(0.9f).BorderColor("#A2A1A1").PaddingHorizontal(6).PaddingVertical(4).AlignCenter();
+
+                                        t.Cell().Element(KCell).Text("Date").Bold().FontSize(9f);
+                                        t.Cell().Element(VCell).Text(string.IsNullOrWhiteSpace(dateStr) ? "-" : dateStr).FontSize(9f);
+                                        t.Cell().Element(KCell).Text("Invoice #").Bold().FontSize(9f);
+                                        t.Cell().Element(VCell).Text(data.InvNo ?? "-").FontSize(9f);
+                                        t.Cell().Element(KCell).Text("Printed on").Bold().FontSize(9f);
+                                        t.Cell().Element(VCell).Text(printedStr).FontSize(9f);
+                                    });
+                                });
+                            });
+
+                            // Bill To & Ship To (tall boxes with PAN/GST at bottom, matching SaleIndiaFormat.js)
+                            col.Item().PaddingTop(8).Row(row =>
+                            {
+                                void RenderBillShip(IContainer box, string heading)
+                                {
+                                    box.Border(0.9f).BorderColor("#A2A1A1").Column(c =>
+                                    {
+                                        c.Item().Background("#BFBFBF").BorderBottom(0.9f).BorderColor("#8F8F8F").Padding(4).AlignCenter().Text(heading).Bold().FontSize(9f);
+                                        c.Item().Padding(5).Column(body =>
+                                        {
+                                            body.Item().MinHeight(48).Column(p =>
+                                            {
+                                                p.Item().PaddingBottom(3).Text(data.PartyName ?? "-").Bold().FontSize(9.5f);
+                                                if (!string.IsNullOrWhiteSpace(data.AddressLine1)) p.Item().Text(data.AddressLine1).FontSize(8.2f);
+                                                if (!string.IsNullOrWhiteSpace(data.AddressLine2)) p.Item().Text(data.AddressLine2).FontSize(8.2f);
+                                                if (!string.IsNullOrWhiteSpace(data.AddressLine3)) p.Item().Text(data.AddressLine3).FontSize(8.2f);
+                                            });
+                                            body.Item().PaddingTop(6).Column(tax =>
+                                            {
+                                                tax.Item().Text($"PAN : {company.CompanyPANNo}").FontSize(7.2f);
+                                                tax.Item().Text($"GST : {company.CompanyGSTNo}").FontSize(7.2f);
+                                            });
+                                        });
+                                    });
+                                }
+                                row.RelativeItem(4.4f).Element(c => RenderBillShip(c, "Bill To"));
+                                row.RelativeItem(1.2f);
+                                row.RelativeItem(4.4f).Element(c => RenderBillShip(c, "Ship To"));
+                            });
+
+                            // 6-col Meta Strip matching SaleIndiaFormat.js
+                            col.Item().PaddingTop(8).Table(meta =>
+                            {
+                                meta.ColumnsDefinition(cols => { for (int i = 0; i < 6; i++) cols.RelativeColumn(); });
+                                static IContainer MTh(IContainer c) => c.Background("#BFBFBF").Border(0.9f).BorderColor("#A2A1A1").Padding(4).AlignCenter();
+                                static IContainer MTd(IContainer c) => c.Border(0.9f).BorderColor("#A2A1A1").Padding(4).MinHeight(20).AlignCenter().AlignMiddle();
+
+                                foreach (var h in new[] { "Sales Person", "Terms", "Due Date", "Ship Via", "Ship Date", "Tracking No" })
+                                    meta.Cell().Element(MTh).Text(h).Bold().FontSize(7.2f);
+
+                                meta.Cell().Element(MTd).Text(data.SalesPersons ?? "").FontSize(7.5f);
+                                meta.Cell().Element(MTd).Text(data.DueDays.ToString(CultureInfo.InvariantCulture)).FontSize(7.5f);
+                                meta.Cell().Element(MTd).Text(dueStr).FontSize(7.5f);
+                                meta.Cell().Element(MTd).Text(data.ShipVia ?? "").FontSize(7.5f);
+                                meta.Cell().Element(MTd).Text("").FontSize(7.5f);
+                                meta.Cell().Element(MTd).Text(data.Tracking ?? "").FontSize(7.5f);
+                            });
+
+                            // 15-col Stone Table + GST Totals Block matching SaleIndiaFormat.js
+                            col.Item().PaddingTop(6).Table(table =>
+                            {
+                                table.ColumnsDefinition(cols =>
+                                {
+                                    cols.RelativeColumn(0.65f); // Sr No
+                                    cols.RelativeColumn(1.25f); // StoneID
+                                    cols.RelativeColumn(0.75f); // Lab
+                                    cols.RelativeColumn(1.45f); // CertNo
+                                    cols.RelativeColumn(0.75f); // Shp
+                                    cols.RelativeColumn(0.7f);  // Col
+                                    cols.RelativeColumn(0.75f); // Cla
+                                    cols.RelativeColumn(0.65f); // Cut
+                                    cols.RelativeColumn(0.65f); // Pol
+                                    cols.RelativeColumn(0.65f); // Sym
+                                    cols.RelativeColumn(0.6f);  // FL
+                                    cols.RelativeColumn(0.9f);  // Cts
+                                    cols.RelativeColumn(1.05f); // Rate
+                                    cols.RelativeColumn(0.8f);  // Back
+                                    cols.RelativeColumn(1.35f); // Amt
+                                });
+
+                                static IContainer Th(IContainer c) => c.Background("#BFBFBF").Border(0.9f).BorderColor("#A2A1A1").Padding(3).AlignCenter().AlignMiddle();
+                                static IContainer Td(IContainer c) => c.Border(0.9f).BorderColor("#A2A1A1").Padding(2.5f).AlignMiddle();
+
+                                table.Header(h =>
+                                {
+                                    foreach (var title in new[] { "Sr No", "StoneID", "Lab", "CertNo", "Shp", "Col", "Cla", "Cut", "Pol", "Sym", "FL", "Cts", "Rate", "Back", "Amt" })
+                                        h.Cell().Element(Th).Text(title).Bold().FontSize(6.6f);
+                                });
+
+                                foreach (var item in pageItems)
+                                {
+                                    srNo++;
+                                    double rate = item.Rate > 0 ? item.Rate : item.PricePerCarat;
+                                    double amt = item.MasterCurrencyAmount > 0 ? item.MasterCurrencyAmount : item.Amount;
+
+                                    table.Cell().Element(Td).AlignCenter().Text(srNo.ToString(CultureInfo.InvariantCulture)).FontSize(6.8f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.StockNo ?? "").FontSize(6.8f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.CertId ?? "").FontSize(6.8f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.CertificateNo ?? "").FontSize(6.6f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.ShapeId ?? "").FontSize(6.8f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.ColorId ?? "").FontSize(6.8f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.ClarityId ?? "").FontSize(6.8f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.PropId ?? "").FontSize(6.8f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.PolishId ?? "").FontSize(6.8f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.SymId ?? "").FontSize(6.8f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.FLId ?? "").FontSize(6.8f);
+                                    table.Cell().Element(Td).AlignCenter().Text(FormatCarat(item.Weight, ctFmt)).FontSize(6.8f);
+                                    table.Cell().Element(Td).AlignCenter().Text(FormatFixed(rate, dec)).FontSize(6.8f);
+                                    table.Cell().Element(Td).AlignCenter().Text(FormatBack(item.Back)).FontSize(6.8f);
+                                    table.Cell().Element(Td).AlignCenter().Text(FormatFixed(amt, dec)).FontSize(6.8f);
+                                }
+
+                                if (isLastPage)
+                                {
+                                    // Row 1: Total Carats (colSpan 11) | Amt Rs / CGST / SGST / IGST labels (colSpan 2) | Amounts (colSpan 2)
+                                    table.Cell().ColumnSpan(11).Border(0.9f).BorderColor("#A2A1A1").PaddingHorizontal(8).PaddingVertical(6).AlignMiddle().Row(r =>
+                                    {
+                                        r.RelativeItem().AlignLeft().Text("Total Carats :").Bold().FontSize(8.8f);
+                                        r.RelativeItem().AlignRight().Text(FormatCarat(totalWeight, ctFmt)).Bold().FontSize(8.8f);
+                                    });
+
+                                    table.Cell().ColumnSpan(2).Border(0.9f).BorderColor("#A2A1A1").PaddingHorizontal(6).PaddingVertical(4).Column(lc =>
+                                    {
+                                        lc.Item().PaddingVertical(1).Text("Amt Rs.").Bold().FontSize(7.2f);
+                                        lc.Item().PaddingVertical(1).Row(r =>
+                                        {
+                                            r.AutoItem().Text("CGST:").Bold().FontSize(7f);
+                                            r.RelativeItem().AlignRight().Text($"{FormatFixed(data.CGSTPer, 2)}%").FontSize(7f);
+                                        });
+                                        lc.Item().PaddingVertical(1).Row(r =>
+                                        {
+                                            r.AutoItem().Text("SGST:").Bold().FontSize(7f);
+                                            r.RelativeItem().AlignRight().Text($"{FormatFixed(data.SGSTPer, 2)}%").FontSize(7f);
+                                        });
+                                        lc.Item().PaddingVertical(1).Row(r =>
+                                        {
+                                            r.AutoItem().Text("IGST:").Bold().FontSize(7f);
+                                            r.RelativeItem().AlignRight().Text($"{FormatFixed(data.IGSTPer, 2)}%").FontSize(7f);
+                                        });
+                                    });
+
+                                    table.Cell().ColumnSpan(2).Border(0.9f).BorderColor("#A2A1A1").PaddingHorizontal(6).PaddingVertical(4).Column(vc =>
+                                    {
+                                        vc.Item().PaddingVertical(0.5f).AlignRight().Text(FormatFixed(totalAmount, dec)).Bold().FontSize(8.2f);
+                                        vc.Item().PaddingVertical(0.5f).AlignRight().Text(FormatFixed(data.CGSTAmount, dec)).Bold().FontSize(8.2f);
+                                        vc.Item().PaddingVertical(0.5f).AlignRight().Text(FormatFixed(data.SGSTAmount, dec)).Bold().FontSize(8.2f);
+                                        vc.Item().PaddingVertical(0.5f).AlignRight().Text(FormatFixed(data.IGSTAmount, dec)).Bold().FontSize(8.2f);
+                                    });
+
+                                    // Row 2: +/- Amt
+                                    table.Cell().ColumnSpan(13).Text("");
+                                    table.Cell().ColumnSpan(2).Border(0.9f).BorderColor("#A2A1A1").PaddingHorizontal(6).PaddingVertical(2.5f).Row(r =>
+                                    {
+                                        r.AutoItem().Text("+/- Amt").Bold().FontSize(7.2f);
+                                        r.RelativeItem().AlignRight().Text(FormatFixed(plusMinus, dec)).Bold().FontSize(7.8f);
+                                    });
+
+                                    // Row 3: Final Amount
+                                    table.Cell().ColumnSpan(13).Text("");
+                                    table.Cell().ColumnSpan(2).Border(0.9f).BorderColor("#A2A1A1").PaddingHorizontal(6).PaddingVertical(3).AlignRight()
+                                        .Text(FormatFixed(finalAmount, dec)).Bold().FontSize(9.5f);
+                                }
+                            });
+
+                            if (isLastPage)
+                            {
+                                // Information paragraph (matches SaleIndiaFormat.js — only Information, not SaleConditions)
+                                if (!string.IsNullOrWhiteSpace(information))
+                                    col.Item().PaddingTop(10).Text(information).FontSize(7.8f).Justify();
+
+                                // Payment Instruction (left 60%) + Signature (right 40%)
+                                col.Item().PaddingTop(12).Row(r =>
+                                {
+                                    r.RelativeItem(6).Column(c =>
+                                    {
+                                        c.Item().PaddingBottom(8).Text("Payment Instruction:").Bold().FontSize(9.8f);
+                                        c.Item().Table(bt =>
+                                        {
+                                            bt.ColumnsDefinition(cols => { cols.ConstantColumn(130); cols.RelativeColumn(); });
+                                            void BankRow(string k, string? v)
+                                            {
+                                                bt.Cell().PaddingVertical(2).Text(k).Bold().FontSize(8.5f);
+                                                bt.Cell().PaddingVertical(2).Text(v ?? "").FontSize(8.5f);
+                                            }
+                                            BankRow("Bank Name :", data.bnm);
+                                            BankRow("Account No :", data.BankAccNo);
+                                            BankRow("ABA Routing Number :", data.ABARoutingNumber);
+                                            BankRow("Swift Code :", data.SwiftCode);
+                                            BankRow("ZELLE Id :", data.ZelleID);
+                                        });
+                                    });
+
+                                    r.RelativeItem(4).AlignBottom().AlignRight().PaddingBottom(4).Row(sr =>
+                                    {
+                                        sr.AutoItem().PaddingRight(10).Text("Signature").Bold().FontSize(9.8f);
+                                        sr.ConstantItem(135).AlignBottom().PaddingBottom(2).LineHorizontal(0.85f).LineColor(Colors.Black);
+                                    });
+                                });
+                            }
+                        });
+
+                        page.Footer().AlignRight().Text($"{idx + 1} / {pages.Count}").FontSize(9.5f);
+                    });
+                }
+            }).GeneratePdf();
+        }
+
+        /// <summary>Matches React solitaireSale/SaleDubaiLocalFormat.js / SaleDubaiExportFormat.js / SaleDubaiNbfFormat.js.</summary>
+        private static byte[] BuildSolitaireSaleDubaiPdf(
+            SolitaireSalePrintViewDto data,
+            List<SolitaireSalePrintItemDto> items,
+            CompanyEmailSettings company,
+            byte[]? logoBytes,
+            string formatKey)
+        {
+            const int pageSize = 25;
+            var pages = PaginateFixed(items, pageSize);
+            int dec = company.AmountDecimals;
+            string ctFmt = company.SolitaireCaratFormat;
+
+            bool isExport = formatKey.Contains("export");
+            bool isNbf = formatKey.Contains("nbf");
+            bool includeLotCol = isExport || isNbf;
+
+            double rate = data.MasterCurrencyRate > 0 ? data.MasterCurrencyRate : 1;
+            double taxAmt = data.CGSTAmount + data.SGSTAmount + data.IGSTAmount;
+            double finalTax = rate > 0 ? taxAmt / rate : 0;
+            double totalWeight = items.Sum(i => i.Weight);
+            double totalAmount = items.Sum(i => i.Amount > 0 ? i.Amount : i.MasterCurrencyAmount);
+            double net = data.NetAmount > 0 ? data.NetAmount : totalAmount;
+            double usdFinal = data.StockCurrencyFinalAmount > 0 ? data.StockCurrencyFinalAmount : net;
+            double aedFinal = data.MasterCurrencyFinalAmount > 0 ? data.MasterCurrencyFinalAmount : (net * rate);
+
+            string dateStr = isExport ? FormatDateLong(data.TrnDate) : FormatDateMmm(data.TrnDate);
+            string dueStr = isExport ? FormatDateLong(data.DueDate) : FormatDateMmm(data.DueDate);
+            string taxReg = !string.IsNullOrWhiteSpace(data.CompnyTaxRegisterNumber) ? data.CompnyTaxRegisterNumber : company.CompanyTaxRegNumber;
+            string conditions = !string.IsNullOrWhiteSpace(company.SaleConditions) ? company.SaleConditions : FallbackMemoConditions;
+
+            return Document.Create(doc =>
+            {
+                for (int idx = 0; idx < pages.Count; idx++)
+                {
+                    var pageItems = pages[idx];
+                    bool isFirstPage = idx == 0;
+                    bool isLastPage = idx == pages.Count - 1;
+                    int srNo = idx * pageSize;
+
+                    doc.Page(page =>
+                    {
+                        page.Size(PageSizes.Letter);
+                        page.MarginHorizontal(22);
+                        page.MarginVertical(18);
+                        page.DefaultTextStyle(x => x.FontSize(8.2f).FontFamily("Verdana"));
+
+                        page.Content().Column(col =>
+                        {
+                            // Dubai Header
+                            col.Item().Row(row =>
+                            {
+                                if (logoBytes != null && logoBytes.Length > 0)
+                                    row.ConstantItem(74).PaddingRight(8).AlignMiddle().Image(logoBytes).FitArea();
+
+                                row.RelativeItem(4.8f).Column(c =>
+                                {
+                                    if (!string.IsNullOrWhiteSpace(company.CompanyName))
+                                        c.Item().Text(company.CompanyName).Bold().FontSize(14f);
+                                    if (!string.IsNullOrWhiteSpace(company.CompanyAddress))
+                                        c.Item().PaddingTop(2).Text(company.CompanyAddress).FontSize(8f);
+                                    c.Item().PaddingTop(6).Text($"Tax Registration Number :  {taxReg}").Bold().FontSize(7.8f);
+                                });
+
+                                row.RelativeItem(3.4f).Column(c =>
+                                {
+                                    c.Item().Text($"Tel : {company.CompanyPhone}").Bold().FontSize(7.8f);
+                                    c.Item().Text($"Fax : {company.CompanyFax}").Bold().FontSize(7.8f);
+                                    c.Item().Text($"Mobile : {(!string.IsNullOrWhiteSpace(company.CompanyMob) ? company.CompanyMob : company.CompanyPhone)}").Bold().FontSize(7.8f);
+                                    c.Item().Text($"Email : {company.CompanyEmail}").Bold().FontSize(7.8f);
+                                    c.Item().Text($"Website : {company.CompanyWebsite}").Bold().FontSize(7.8f);
+                                });
+                            });
+
+                            // Dark tagline banner
+                            col.Item().PaddingTop(6).Background(Colors.Black).PaddingVertical(3.5f).AlignCenter()
+                                .Text("Diamond & Diamond Studded Jewellery Exporters, Importers & Manufacturers")
+                                .FontColor(Colors.White).Bold().FontSize(8.5f);
+
+                            if (isFirstPage)
+                            {
+                                col.Item().PaddingTop(5).AlignCenter().Text("TAX INVOICE").Bold().FontSize(10f);
+                                col.Item().PaddingTop(4).Row(row =>
+                                {
+                                    row.RelativeItem(6.2f).Column(c =>
+                                    {
+                                        c.Item().Text(t => { t.Span("Invoice No : "); t.Span(data.InvNo ?? "").Bold(); });
+                                        c.Item().PaddingTop(2).Text(t => { t.Span("To, "); t.Span(data.PartyName ?? "").Bold(); });
+                                        c.Item().PaddingTop(2).Text(t => { t.Span("Address : "); t.Span(data.AddressLine1 ?? "").Bold(); });
+                                        c.Item().PaddingTop(2).Text(t =>
+                                        {
+                                            t.Span("Contact No : "); t.Span(data.Mobile ?? "").Bold();
+                                            t.Span("    Contact Person : "); t.Span(data.ContactPerson ?? "").Bold();
+                                        });
+                                    });
+                                    row.RelativeItem(3.8f).Column(c =>
+                                    {
+                                        c.Item().Text(t => { t.Span("Invoice Date : "); t.Span(dateStr).Bold(); });
+                                        c.Item().PaddingTop(2).Text(t => { t.Span("Terms : "); t.Span(data.DueDays.ToString(CultureInfo.InvariantCulture)).Bold(); });
+                                        c.Item().PaddingTop(2).Text(t => { t.Span("Due Date : "); t.Span(dueStr).Bold(); });
+                                        c.Item().PaddingTop(2).Text(t => { t.Span(isExport ? "Shipped By :- " : "Through : "); t.Span(!string.IsNullOrWhiteSpace(data.Through) ? data.Through : (data.ShipVia ?? "")).Bold(); });
+                                    });
+                                });
+                            }
+                            else
+                            {
+                                col.Item().PaddingTop(4).Row(r =>
+                                {
+                                    r.RelativeItem().Text($"Invoice No: {data.InvNo ?? "-"}").Bold().FontSize(8f);
+                                    r.RelativeItem().AlignRight().Text($"Invoice Date: {dateStr}").Bold().FontSize(8f);
+                                });
+                            }
+
+                            // Table matching SaleDubaiLocalFormat / Export / NBF
+                            col.Item().PaddingTop(6).Table(table =>
+                            {
+                                table.ColumnsDefinition(cols =>
+                                {
+                                    cols.RelativeColumn(0.65f); // Sr.No.
+                                    if (includeLotCol) cols.RelativeColumn(1.1f); // Lot No.
+                                    cols.RelativeColumn(3.1f);  // Description
+                                    cols.RelativeColumn(1.05f); // RapPrice
+                                    cols.RelativeColumn(0.9f);  // Discount
+                                    cols.RelativeColumn(0.65f); // Pkts
+                                    cols.RelativeColumn(0.95f); // Carats
+                                    cols.RelativeColumn(1.2f);  // Price/Cts
+                                    cols.RelativeColumn(1.3f);  // Amount
+                                });
+
+                                static IContainer Th(IContainer c) => c.Background("#C0C0C0").Border(0.9f).BorderColor("#454545").Padding(3).AlignCenter().AlignMiddle();
+                                static IContainer Td(IContainer c) => c.Border(0.8f).BorderColor("#454545").Padding(2.5f).AlignMiddle();
+
+                                table.Header(h =>
+                                {
+                                    h.Cell().Element(Th).Text("Sr.No.").Bold().FontSize(7f);
+                                    if (includeLotCol) h.Cell().Element(Th).Text("Lot No.").Bold().FontSize(7f);
+                                    h.Cell().Element(Th).Text("Description").Bold().FontSize(7f);
+                                    h.Cell().Element(Th).Text("RapPrice").Bold().FontSize(7f);
+                                    h.Cell().Element(Th).Text("Discount").Bold().FontSize(7f);
+                                    h.Cell().Element(Th).Text("Pkts").Bold().FontSize(7f);
+                                    h.Cell().Element(Th).Text("Carats").Bold().FontSize(7f);
+                                    h.Cell().Element(Th).Text("Price/Cts(US $)").Bold().FontSize(7f);
+                                    h.Cell().Element(Th).Text("Amount(US $)").Bold().FontSize(7f);
+                                });
+
+                                foreach (var item in pageItems)
+                                {
+                                    srNo++;
+                                    int qty = item.Qty > 0 ? item.Qty : 1;
+                                    double rap = item.MRP > 0 ? item.MRP : item.Rate;
+                                    double pricePerCt = item.PricePerCarat > 0 ? item.PricePerCarat : item.Rate;
+                                    double amt = item.Amount > 0 ? item.Amount : item.MasterCurrencyAmount;
+                                    string desc = BuildSolitaireDescription(item.Description, item.StockNo, item.ShapeId, item.ColorId, item.ClarityId, item.PropId, item.PolishId, item.SymId, item.FLId, item.CertId, item.CertificateNo);
+
+                                    table.Cell().Element(Td).AlignCenter().Text(srNo.ToString(CultureInfo.InvariantCulture)).FontSize(7.5f);
+                                    if (includeLotCol) table.Cell().Element(Td).AlignCenter().Text(item.StockNo ?? "").FontSize(7.5f);
+                                    table.Cell().Element(Td).AlignLeft().Text(desc).FontSize(7.3f);
+                                    table.Cell().Element(Td).AlignCenter().Text(FormatFixed(rap, dec)).FontSize(7.5f);
+                                    table.Cell().Element(Td).AlignCenter().Text(FormatBack(item.Back)).FontSize(7.5f);
+                                    table.Cell().Element(Td).AlignCenter().Text(qty.ToString(CultureInfo.InvariantCulture)).FontSize(7.5f);
+                                    table.Cell().Element(Td).AlignCenter().Text(FormatCarat(item.Weight, ctFmt)).FontSize(7.5f);
+                                    table.Cell().Element(Td).AlignRight().Text(FormatMoney(pricePerCt, dec)).FontSize(7.5f);
+                                    table.Cell().Element(Td).AlignRight().Text(FormatMoney(amt, dec)).FontSize(7.5f);
+                                }
+
+                                if (isLastPage)
+                                {
+                                    uint leadCols = (uint)(includeLotCol ? 6 : 5);
+                                    table.Cell().ColumnSpan(leadCols).BorderTop(0.9f).BorderLeft(0.9f).BorderColor("#454545").Text("");
+                                    table.Cell().Element(Td).AlignCenter().Text(FormatCarat(totalWeight, ctFmt)).Bold().FontSize(7.8f);
+                                    table.Cell().Element(Td).AlignCenter().Text("Total").Bold().FontSize(7.5f);
+                                    table.Cell().Element(Td).AlignRight().Text(FormatMoney(totalAmount, dec)).Bold().FontSize(7.8f);
+
+                                    table.Cell().ColumnSpan(leadCols - 2).Element(Td).Text("");
+                                    table.Cell().ColumnSpan(3).Element(Td).AlignRight().Text($"1 USD = {FormatFixed(rate, 2)} AED").Bold().FontSize(7.5f);
+                                    table.Cell().Element(Td).AlignCenter().Text("Total USD").Bold().FontSize(7.2f);
+                                    table.Cell().Element(Td).AlignCenter().Text("Total AED").Bold().FontSize(7.2f);
+                                }
+                            });
+
+                            if (isLastPage)
+                            {
+                                // Payment Details (left) + Gross / Tax / Total USD & AED (right)
+                                col.Item().PaddingTop(6).Row(r =>
+                                {
+                                    r.RelativeItem(5.5f).Column(c =>
+                                    {
+                                        c.Item().Text("Payment Details :").Bold().FontSize(7.8f);
+                                        c.Item().PaddingTop(2).Table(bt =>
+                                        {
+                                            bt.ColumnsDefinition(cols => { cols.ConstantColumn(92); cols.RelativeColumn(); });
+                                            void PayRow(string k, string? v)
+                                            {
+                                                bt.Cell().PaddingVertical(1).Text(k).Bold().FontSize(7.3f);
+                                                bt.Cell().PaddingVertical(1).Text($"- {v ?? ""}").Bold().FontSize(7.3f);
+                                            }
+                                            PayRow("Company Name", company.CompanyName);
+                                            PayRow("Account Number", data.BankAccNo);
+                                            PayRow("Swift Code", data.SwiftCode);
+                                            PayRow("Bank Name", data.bnm);
+                                            PayRow("Bank Address", data.BankAddress1);
+                                            PayRow("Iban No", data.IbanNo);
+                                        });
+                                    });
+
+                                    r.RelativeItem(4.5f).Table(st =>
+                                    {
+                                        st.ColumnsDefinition(cols => { cols.RelativeColumn(4); cols.RelativeColumn(3); cols.RelativeColumn(3); });
+                                        static IContainer STd(IContainer c) => c.Border(0.8f).BorderColor("#454545").Padding(3).AlignCenter().AlignMiddle();
+
+                                        st.Cell().Element(STd).Text("Gross Amount").Bold().FontSize(7.5f);
+                                        st.Cell().Element(STd).Text(FormatMoney(net, dec)).Bold().FontSize(7.5f);
+                                        st.Cell().Element(STd).Text(FormatMoney(net * rate, dec)).Bold().FontSize(7.5f);
+
+                                        st.Cell().Element(STd).Text("Tax Amount").Bold().FontSize(7.5f);
+                                        st.Cell().Element(STd).Text(FormatMoney(finalTax, dec)).Bold().FontSize(7.5f);
+                                        st.Cell().Element(STd).Text(FormatMoney(finalTax * rate, dec)).Bold().FontSize(7.5f);
+
+                                        st.Cell().Element(STd).Text("Total Amount").Bold().FontSize(7.5f);
+                                        st.Cell().Element(STd).Text(FormatMoney(usdFinal, dec)).Bold().FontSize(7.5f);
+                                        st.Cell().Element(STd).Text(FormatMoney(aedFinal, dec)).Bold().FontSize(7.5f);
+                                    });
+                                });
+
+                                col.Item().PaddingTop(8).Text(conditions).FontSize(7f).Justify();
+                                col.Item().PaddingTop(20).Row(r =>
+                                {
+                                    r.RelativeItem(4).Column(c =>
+                                    {
+                                        c.Item().LineHorizontal(1.0f).LineColor(Colors.Black);
+                                        c.Item().PaddingTop(3).Text("Buyer's signature & Co. Stamp confirming the purchase of above mentioned goods as per terms set out.").Bold().FontSize(7.2f);
+                                    });
+                                    r.RelativeItem(2.5f).AlignCenter().Column(c =>
+                                    {
+                                        c.Item().AlignCenter().Text("THANK YOU").Bold().FontSize(10f);
+                                        c.Item().PaddingTop(3).AlignCenter().Text("FOR DOING BUSINESS WITH US").FontSize(7.5f);
+                                    });
+                                    r.RelativeItem(3.5f).AlignCenter().Text($"For {company.CompanyName}").Bold().FontSize(9.5f);
+                                });
+
+                                col.Item().PaddingTop(8).Background(Colors.Black).PaddingVertical(3).AlignCenter()
+                                    .Text("The right source for quality & consistency…")
+                                    .FontColor(Colors.White).Bold().FontSize(8.5f);
+                            }
+                        });
+
+                        page.Footer().AlignCenter().Text($"Page {idx + 1} of {pages.Count}").Bold().FontSize(8f);
                     });
                 }
             }).GeneratePdf();

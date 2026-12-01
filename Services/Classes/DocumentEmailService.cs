@@ -13,6 +13,7 @@ using Dia_CoreAPI.DTOs.Email;
 using Dia_CoreAPI.DTOs.Parcel.Parcel_Transaction;
 using Dia_CoreAPI.Services.Interfaces;
 using Dia_CoreAPI.Services.Interfaces.Parcel.Parcel_Transaction;
+using Dia_CoreAPI.Services.Interfaces.Solitaires.Solitaires_Transaction;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Logging;
@@ -29,6 +30,8 @@ namespace Dia_CoreAPI.Services.Classes
         private readonly ISqlDataAccess _sqlDataAccess;
         private readonly IMixMemoOutService _mixMemoOutService;
         private readonly IMixSaleService _mixSaleService;
+        private readonly ISolitaireMemoOutService _solitaireMemoOutService;
+        private readonly ISolitaireSaleService _solitaireSaleService;
         private readonly IWebHostEnvironment _env;
         private readonly ILogger<DocumentEmailService> _logger;
 
@@ -45,18 +48,30 @@ namespace Dia_CoreAPI.Services.Classes
             public string CompanyAddress1 { get; set; } = string.Empty;
             public string CompanyAddress2 { get; set; } = string.Empty;
             public string CompanyPhone { get; set; } = string.Empty;
+            public string CompanyFax { get; set; } = string.Empty;
+            public string CompanyMob { get; set; } = string.Empty;
             public string CompanyEmail { get; set; } = string.Empty;
+            public string CompanyWebsite { get; set; } = string.Empty;
+            public string CompanyGSTNo { get; set; } = string.Empty;
+            public string CompanyPANNo { get; set; } = string.Empty;
+            public string CompanyHSNCode { get; set; } = string.Empty;
+            public string CompanyTaxRegNumber { get; set; } = string.Empty;
+            public string RapUsername { get; set; } = string.Empty;
+            public string CompanySkype { get; set; } = string.Empty;
             public string CompanyLogo { get; set; } = string.Empty;
             public string CompanyFooter { get; set; } = "Powered by SoftOnCloud";
             public string MemoConditions { get; set; } = string.Empty;
             public string SaleConditions { get; set; } = string.Empty;
             public string Information { get; set; } = string.Empty;
             public string ParcelCaratFormat { get; set; } = "0.00";
+            public string SolitaireCaratFormat { get; set; } = "0.00";
             public int AmountDecimals { get; set; } = 2;
             public string MixMemoPrintFormat { get; set; } = string.Empty;
             public string ParcelMemoPrintFormat { get; set; } = string.Empty;
             public string MixSalePrintFormat { get; set; } = string.Empty;
             public string ParcelSalePrintFormat { get; set; } = string.Empty;
+            public string SolitaireMemoPrintFormat { get; set; } = string.Empty;
+            public string SolitaireSalePrintFormat { get; set; } = string.Empty;
         }
 
         private sealed class DocHeaderInfo
@@ -72,12 +87,16 @@ namespace Dia_CoreAPI.Services.Classes
             ISqlDataAccess sqlDataAccess,
             IMixMemoOutService mixMemoOutService,
             IMixSaleService mixSaleService,
+            ISolitaireMemoOutService solitaireMemoOutService,
+            ISolitaireSaleService solitaireSaleService,
             IWebHostEnvironment env,
             ILogger<DocumentEmailService> logger)
         {
             _sqlDataAccess = sqlDataAccess;
             _mixMemoOutService = mixMemoOutService;
             _mixSaleService = mixSaleService;
+            _solitaireMemoOutService = solitaireMemoOutService;
+            _solitaireSaleService = solitaireSaleService;
             _env = env;
             _logger = logger;
         }
@@ -87,6 +106,8 @@ namespace Dia_CoreAPI.Services.Classes
             var dt = (docType ?? string.Empty).Trim().ToLowerInvariant();
             if (dt is "mixmemoout" or "mixmemo" or "memo" or "cmemoout") return "MixMemoOut";
             if (dt is "mixsale" or "sale" or "csale") return "MixSale";
+            if (dt is "solitairememoout" or "solitairememo" or "memoout") return "SolitaireMemoOut";
+            if (dt is "solitairesale") return "SolitaireSale";
             return string.Empty;
         }
 
@@ -103,7 +124,14 @@ namespace Dia_CoreAPI.Services.Classes
 
         private static string BuildPdfFileName(string normalizedDocType, string invNo, string partyName)
         {
-            var prefix = normalizedDocType == "MixMemoOut" ? "MixMemoOut" : "MixSale";
+            var prefix = normalizedDocType switch
+            {
+                "MixMemoOut" => "MixMemoOut",
+                "MixSale" => "MixSale",
+                "SolitaireMemoOut" => "SolitaireMemoOut",
+                "SolitaireSale" => "SolitaireSale",
+                _ => "Document"
+            };
             var safeInv = SanitizeFilePart(invNo);
             var safeParty = SanitizeFilePart(partyName);
             if (!string.IsNullOrWhiteSpace(safeParty))
@@ -126,11 +154,17 @@ WHERE ISNULL(Active, 1) = 1
       UPPER(LTRIM(RTRIM(ISNULL(GroupId, '')))) IN ('EMAIL SETTINGS', 'COMPANY', 'PRINT FORMAT', 'DEFAULT STOCK SETTING')
       OR Name IN ('Email', 'Password', 'SMTP', 'EmailPort', 'EmailEnableSsl',
                   'CompanyNameforInvoice', 'Company', 'CompanyAddress', 'CompanyAddress1', 'CompanyAddress2',
-                  'CompanyTeleph', 'CompanyEmail', 'Comapnylogo', 'CompanyLoginLogo', 'CompanyFooter', 'Footer',
-                  'MemoConditions', 'SaleConditions', 'Information', 'ParcelCaratFormat', 'CaratFormatNew',
+                  'CompanyTeleph', 'CompanyFax', 'CompanyMob', 'CompanyEmail', 'CompanyWebsite',
+                  'CompanyGSTNo', 'CompanyPANNo', 'CompanyHSNCode', 'CompanyTaxRegNumber', 'CompnyTaxRegisterNumber',
+                  'RapUsername', 'CompanySkype', 'Comapnylogo', 'CompanyLoginLogo', 'CompanyFooter', 'Footer',
+                  'MemoConditions', 'SaleConditions', 'Information',
+                  'ParcelCaratFormat', 'SolitaireCaratFormat', 'CaratFormatNew',
                   'DecimalinInvoiceAmount', 'DEFAULT MIX MEMO PRINT FORMAT', 'DEFAULT MEMO PRINT FORMAT PARCEL',
                   'DEFAULT MIX SALE PRINT FORMAT',
                   'DEFAULT SALE INVOICE  PRINT FORMAT PARCEL', 'DEFAULT SALE INVOICE PRINT FORMAT PARCEL')
+                  'DEFAULT SALE INVOICE  PRINT FORMAT PARCEL', 'DEFAULT SALE INVOICE PRINT FORMAT PARCEL',
+                  'DEFAULT MEMO PRINT FORMAT SOLITAIRE',
+                  'DEFAULT SALE INVOICE  PRINT FORMAT SOLITAIRE', 'DEFAULT SALE INVOICE PRINT FORMAT SOLITAIRE')
   )";
 
             using var cmd = new SqlCommand(sql, conn);
@@ -178,7 +212,16 @@ WHERE ISNULL(Active, 1) = 1
             settings.CompanyAddress1 = Get("CompanyAddress1");
             settings.CompanyAddress2 = Get("CompanyAddress2");
             settings.CompanyPhone = Get("CompanyTeleph");
+            settings.CompanyFax = Get("CompanyFax");
+            settings.CompanyMob = Get("CompanyMob");
             settings.CompanyEmail = Get("CompanyEmail");
+            settings.CompanyWebsite = Get("CompanyWebsite");
+            settings.CompanyGSTNo = Get("CompanyGSTNo");
+            settings.CompanyPANNo = Get("CompanyPANNo");
+            settings.CompanyHSNCode = Get("CompanyHSNCode");
+            settings.CompanyTaxRegNumber = Get("CompanyTaxRegNumber", "CompnyTaxRegisterNumber");
+            settings.RapUsername = Get("RapUsername");
+            settings.CompanySkype = Get("CompanySkype");
             settings.CompanyLogo = Get("CompanyLoginLogo", "Comapnylogo");
             var footerVal = Get("CompanyFooter", "Footer");
             if (!string.IsNullOrWhiteSpace(footerVal))
@@ -189,12 +232,17 @@ WHERE ISNULL(Active, 1) = 1
             settings.ParcelCaratFormat = Get("ParcelCaratFormat", "CaratFormatNew");
             if (string.IsNullOrWhiteSpace(settings.ParcelCaratFormat))
                 settings.ParcelCaratFormat = "0.00";
+            settings.SolitaireCaratFormat = Get("SolitaireCaratFormat", "CaratFormatNew");
+            if (string.IsNullOrWhiteSpace(settings.SolitaireCaratFormat))
+                settings.SolitaireCaratFormat = "0.00";
             if (int.TryParse(Get("DecimalinInvoiceAmount"), out var decAmt) && decAmt is >= 0 and <= 4)
                 settings.AmountDecimals = decAmt;
             settings.MixMemoPrintFormat = Get("DEFAULT MIX MEMO PRINT FORMAT");
             settings.ParcelMemoPrintFormat = Get("DEFAULT MEMO PRINT FORMAT PARCEL");
             settings.MixSalePrintFormat = Get("DEFAULT MIX SALE PRINT FORMAT");
             settings.ParcelSalePrintFormat = Get("DEFAULT SALE INVOICE  PRINT FORMAT PARCEL", "DEFAULT SALE INVOICE PRINT FORMAT PARCEL");
+            settings.SolitaireMemoPrintFormat = Get("DEFAULT MEMO PRINT FORMAT SOLITAIRE");
+            settings.SolitaireSalePrintFormat = Get("DEFAULT SALE INVOICE  PRINT FORMAT SOLITAIRE", "DEFAULT SALE INVOICE PRINT FORMAT SOLITAIRE");
 
             return settings;
         }
@@ -204,7 +252,16 @@ WHERE ISNULL(Active, 1) = 1
             if (string.IsNullOrWhiteSpace(id))
                 return null;
 
-            var trnType = normalizedDocType == "MixMemoOut" ? "CMemoOut" : "CSALE";
+            var trnType = normalizedDocType switch
+            {
+                "MixMemoOut" => "CMemoOut",
+                "MixSale" => "CSALE",
+                "SolitaireMemoOut" => "MemoOut",
+                "SolitaireSale" => "SALE",
+                _ => string.Empty
+            };
+            if (string.IsNullOrEmpty(trnType))
+                return null;
             string connStr = await _sqlDataAccess.GetClientConnectionString(companyId);
 
             using var conn = new SqlConnection(connStr);
@@ -271,13 +328,20 @@ ORDER BY
                 return null;
 
             var invDisplay = !string.IsNullOrWhiteSpace(header.InvNo) ? header.InvNo : header.Code.ToString(CultureInfo.InvariantCulture);
+            var isSolitaire = normalized is "SolitaireMemoOut" or "SolitaireSale";
+            var dateFormat = isSolitaire ? "MM/dd/yyyy" : "M/d/yyyy";
             var dateStr = header.TrnDate.HasValue
-                ? header.TrnDate.Value.ToString("M/d/yyyy", CultureInfo.InvariantCulture)
-                : DateTime.Now.ToString("M/d/yyyy", CultureInfo.InvariantCulture);
+                ? header.TrnDate.Value.ToString(dateFormat, CultureInfo.InvariantCulture)
+                : DateTime.Now.ToString(dateFormat, CultureInfo.InvariantCulture);
 
-            var isMemo = normalized == "MixMemoOut";
-            var subjectPrefix = isMemo ? "Memo" : "Invoice";
-            var docLabel = isMemo ? "Memo" : "Sale Invoice";
+            var (subjectPrefix, docLabel) = normalized switch
+            {
+                "MixMemoOut" => ("Memo", "Memo"),
+                "MixSale" => ("Invoice", "Sale Invoice"),
+                "SolitaireMemoOut" => ("Memo Out", "Memo Out"),
+                "SolitaireSale" => ("Sale Invoice", "Sale Invoice"),
+                _ => ("Document", "Document")
+            };
             var companyDisplay = !string.IsNullOrWhiteSpace(settings.CompanyName) ? settings.CompanyName : "SoftOnCloud";
             var partyGreeting = !string.IsNullOrWhiteSpace(header.PartyName) ? header.PartyName : "Sir/Madam";
 
@@ -369,6 +433,12 @@ ORDER BY
             return await GeneratePdfWithSettingsAsync(normalized, id, companyId, settings);
         }
 
+        private async Task<string> ResolveSolitaireInvNoAsync(string normalized, string id, string companyId)
+        {
+            var header = await LoadDocHeaderAsync(normalized, id, companyId);
+            return !string.IsNullOrWhiteSpace(header?.InvNo) ? header.InvNo : id.Trim();
+        }
+
         private async Task<(byte[] PdfBytes, string FileName)?> GeneratePdfWithSettingsAsync(
             string normalized,
             string id,
@@ -386,7 +456,7 @@ ORDER BY
                 var bytes = BuildMixMemoPdf(printData, settings, logoBytes);
                 return (bytes, fileName);
             }
-            else
+            if (normalized == "MixSale")
             {
                 var printData = await _mixSaleService.GetPrintViewAsync(id, companyId);
                 if (printData == null) return null;
@@ -395,6 +465,27 @@ ORDER BY
                 var bytes = BuildMixSalePdf(printData, settings, logoBytes);
                 return (bytes, fileName);
             }
+            if (normalized == "SolitaireMemoOut")
+            {
+                var invKey = await ResolveSolitaireInvNoAsync(normalized, id, companyId);
+                var printData = await _solitaireMemoOutService.GetPrintViewAsync(invKey, companyId);
+                if (printData == null) return null;
+
+                var fileName = BuildPdfFileName(normalized, printData.InvNo ?? invKey, printData.PartyName ?? string.Empty);
+                var bytes = BuildSolitaireMemoPdf(printData, settings, logoBytes);
+                return (bytes, fileName);
+            }
+            if (normalized == "SolitaireSale")
+            {
+                var invKey = await ResolveSolitaireInvNoAsync(normalized, id, companyId);
+                var printData = await _solitaireSaleService.GetPrintViewAsync(invKey, companyId);
+                if (printData == null) return null;
+
+                var fileName = BuildPdfFileName(normalized, printData.InvNo ?? invKey, printData.PartyName ?? string.Empty);
+                var bytes = BuildSolitaireSalePdf(printData, settings, logoBytes);
+                return (bytes, fileName);
+            }
+            return null;
         }
 
 
@@ -424,7 +515,7 @@ ORDER BY
         {
             var normalized = NormalizeDocType(request.DocType);
             if (string.IsNullOrEmpty(normalized))
-                return new DocumentEmailSendResult { Success = false, Message = "Invalid document type. Expected MixMemoOut or MixSale." };
+                return new DocumentEmailSendResult { Success = false, Message = "Invalid document type. Expected MixMemoOut, MixSale, SolitaireMemoOut, or SolitaireSale." };
 
             if (string.IsNullOrWhiteSpace(request.Id))
                 return new DocumentEmailSendResult { Success = false, Message = "Invoice / Memo ID is required." };
@@ -476,7 +567,7 @@ ORDER BY
                         BuildPdfFileName(normalized, printData.InvNo ?? request.Id, printData.PartyName ?? string.Empty)
                     );
                 }
-                else
+                else if (normalized == "MixSale")
                 {
                     var printTask = _mixSaleService.GetPrintViewAsync(request.Id, companyId);
                     await Task.WhenAll(settingsTask, printTask);
@@ -491,6 +582,44 @@ ORDER BY
                     pdf = (
                         BuildMixSalePdf(printData, settings, logoBytes),
                         BuildPdfFileName(normalized, printData.InvNo ?? request.Id, printData.PartyName ?? string.Empty)
+                    );
+                }
+                else if (normalized == "SolitaireMemoOut")
+                {
+                    var invKeyTask = ResolveSolitaireInvNoAsync(normalized, request.Id, companyId);
+                    await Task.WhenAll(settingsTask, invKeyTask);
+                    settings = settingsTask.Result;
+                    if (string.IsNullOrWhiteSpace(settings.Email))
+                        return new DocumentEmailSendResult { Success = false, Message = "Sender email is not configured in TabSettingMaster." };
+
+                    var invKey = invKeyTask.Result;
+                    var printData = await _solitaireMemoOutService.GetPrintViewAsync(invKey, companyId);
+                    if (printData == null)
+                        return new DocumentEmailSendResult { Success = false, Message = "Unable to generate PDF attachment: document not found." };
+
+                    var logoBytes = TryLoadLogoBytes(settings.CompanyLogo);
+                    pdf = (
+                        BuildSolitaireMemoPdf(printData, settings, logoBytes),
+                        BuildPdfFileName(normalized, printData.InvNo ?? invKey, printData.PartyName ?? string.Empty)
+                    );
+                }
+                else
+                {
+                    var invKeyTask = ResolveSolitaireInvNoAsync(normalized, request.Id, companyId);
+                    await Task.WhenAll(settingsTask, invKeyTask);
+                    settings = settingsTask.Result;
+                    if (string.IsNullOrWhiteSpace(settings.Email))
+                        return new DocumentEmailSendResult { Success = false, Message = "Sender email is not configured in TabSettingMaster." };
+
+                    var invKey = invKeyTask.Result;
+                    var printData = await _solitaireSaleService.GetPrintViewAsync(invKey, companyId);
+                    if (printData == null)
+                        return new DocumentEmailSendResult { Success = false, Message = "Unable to generate PDF attachment: document not found." };
+
+                    var logoBytes = TryLoadLogoBytes(settings.CompanyLogo);
+                    pdf = (
+                        BuildSolitaireSalePdf(printData, settings, logoBytes),
+                        BuildPdfFileName(normalized, printData.InvNo ?? invKey, printData.PartyName ?? string.Empty)
                     );
                 }
             }

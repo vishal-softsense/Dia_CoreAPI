@@ -151,4 +151,22 @@ namespace Dia_CoreAPI.DTOs.Jewellery.JewelleryReports
     {
         public string? SearchText { get; set; }
     }
+
+    public class SendJewelleryStockEmailDto
+    {
+        public string? To { get; set; }
+        public string? CC { get; set; }
+        public string? BCC { get; set; }
+        public string? Subject { get; set; }
+        public string? Body { get; set; }
+        public string? AttachmentBase64 { get; set; }
+        public string? AttachmentFileName { get; set; }
+    }
+
+    public class JewelleryStockEmailSettingsDto
+    {
+        public string? FromEmail { get; set; }
+        public string? Subject { get; set; }
+        public string? Body { get; set; }
+    }
 }

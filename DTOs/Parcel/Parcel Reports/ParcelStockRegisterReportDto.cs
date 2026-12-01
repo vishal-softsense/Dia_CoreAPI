@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 
 namespace Dia_CoreAPI.DTOs
 {
@@ -31,6 +31,9 @@ namespace Dia_CoreAPI.DTOs
         public List<string> Color { get; set; } = new();
         public List<string> Size { get; set; } = new();
         public List<string> Clarity { get; set; } = new();
+        public List<string> Category { get; set; } = new();
+        public List<string> Instruction { get; set; } = new();
+        public List<string> ProductType { get; set; } = new();
     }
 
     public class ParcelStockDropdownDto
@@ -39,6 +42,8 @@ namespace Dia_CoreAPI.DTOs
         public List<BasicDataDto> Color { get; set; } = new();
         public List<BasicDataDto> Size { get; set; } = new();
         public List<BasicDataDto> Clarity { get; set; } = new();
+        public List<BasicDataDto> Category { get; set; } = new();
+        public List<BasicDataDto> ProductType { get; set; } = new();
     }
 
     public class BasicDataDto

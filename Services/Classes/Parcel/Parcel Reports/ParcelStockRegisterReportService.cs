@@ -1,4 +1,4 @@
-﻿using Dia_CoreAPI.DTOs;
+using Dia_CoreAPI.DTOs;
 using Dia_CoreAPI.Repositories.Interfaces.Parcel.Parcel_Reports;
 using Dia_CoreAPI.Services.Interfaces.Parcel.Parcel_Reports;
 using System;
@@ -37,7 +37,9 @@ namespace Dia_CoreAPI.Services
                 Shape = rawData.Where(x => x.Type == "Shape").ToList(),
                 Color = rawData.Where(x => x.Type == "Color").ToList(),
                 Size = rawData.Where(x => x.Type == "Size").ToList(),
-                Clarity = rawData.Where(x => x.Type == "Clarity").ToList()
+                Clarity = rawData.Where(x => x.Type == "Clarity").ToList(),
+                Category = rawData.Where(x => string.Equals(x.Type, "Category", StringComparison.OrdinalIgnoreCase)).ToList(),
+                ProductType = rawData.Where(x => string.Equals(x.Type, "ProductType", StringComparison.OrdinalIgnoreCase)).ToList()
             };
         }
 
@@ -290,12 +292,31 @@ namespace Dia_CoreAPI.Services
                 strWhere.Append(" AND im.SizeID IN (''" + Size + "'')");
             }
 
+            AppendWhereInClause(strWhere, "im.Category", filter.Category);
+            AppendWhereInClause(strWhere, "im.Instruction", filter.Instruction);
+            AppendWhereInClause(strWhere, "im.ProductType", filter.ProductType);
+
             if (filter.StkEff == false)
             {
                 strWhere.Append(" AND StockEffected = 1 ");
             }
 
             return strWhere.ToString();
+        }
+
+        private static void AppendWhereInClause(StringBuilder strWhere, string columnName, List<string>? values)
+        {
+            if (values == null || values.Count == 0) return;
+
+            var escaped = values
+                .Where(v => !string.IsNullOrWhiteSpace(v))
+                .Select(v => v.Trim().Replace("'", "''''"))
+                .ToList();
+
+            if (escaped.Count == 0) return;
+
+            string joined = string.Join("'',''", escaped);
+            strWhere.Append($" AND {columnName} IN (''{joined}'')");
         }
     }
 }

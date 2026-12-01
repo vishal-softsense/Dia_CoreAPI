@@ -174,5 +174,39 @@ namespace Dia_CoreAPI.Controllers.Report
                 return BadRequest(new { Success = false, Message = ex.Message });
             }
         }
+
+        [HttpGet("email-settings")]
+        public async Task<IActionResult> GetEmailSettings()
+        {
+            try
+            {
+                var companyId = GetCompanyId();
+                var data = await _service.GetEmailSettingsAsync(companyId);
+                return Ok(new { Success = true, Data = data });
+            }
+            catch (Exception ex)
+            {
+                return BadRequest(new { Success = false, Message = ex.Message });
+            }
+        }
+
+        [HttpPost("email-stock-list")]
+        public async Task<IActionResult> EmailStockList([FromBody] SendParcelStockEmailDTO dto)
+        {
+            try
+            {
+                var companyId = GetCompanyId();
+                var res = await _service.SendStockListEmailAsync(dto, companyId);
+                if (res)
+                {
+                    return Ok(new { Success = true, Data = "Mail Sent Successfully." });
+                }
+                return BadRequest(new { Success = false, Message = "Failed to send email." });
+            }
+            catch (Exception ex)
+            {
+                return BadRequest(new { Success = false, Message = ex.Message });
+            }
+        }
     }
 }
