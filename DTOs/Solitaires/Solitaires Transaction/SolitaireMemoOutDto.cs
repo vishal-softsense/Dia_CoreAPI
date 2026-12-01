@@ -228,6 +228,7 @@ namespace Dia_CoreAPI.DTOs.Solitaires.Solitaires_Transaction
     public class SolitaireMemoOutPrintViewDto
     {
         public string? TrnDate { get; set; }
+        public string? RoundDate { get; set; }
         public string? BillNo { get; set; }
         public string? InvNo { get; set; }
         public short DueDays { get; set; }
@@ -235,6 +236,8 @@ namespace Dia_CoreAPI.DTOs.Solitaires.Solitaires_Transaction
         public string? AddressLine1 { get; set; }
         public string? AddressLine2 { get; set; }
         public string? AddressLine3 { get; set; }
+        public string? BrokerName { get; set; }
+        public string? SalesPersons { get; set; }
         public string? ShipVia { get; set; }
         public string? Tracking { get; set; }
         public double PlusMinusAmount { get; set; }

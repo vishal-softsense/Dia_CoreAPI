@@ -287,13 +287,17 @@ namespace Dia_CoreAPI.DTOs.Solitaires.Solitaires_Transaction
         public string? CertId { get; set; }
         public string? CertificateNo { get; set; }
         public double Rate { get; set; }
+        public double MRP { get; set; }
         public string? Back { get; set; }
+        public string? MemoNo { get; set; }
         public double MasterCurrencyAmount { get; set; }
     }
 
     public class SolitaireSalePrintViewDto
     {
         public string? TrnDate { get; set; }
+        public string? RoundDate { get; set; }
+        public string? DueDate { get; set; }
         public string? BillNo { get; set; }
         public string? InvNo { get; set; }
         public short DueDays { get; set; }
@@ -301,8 +305,34 @@ namespace Dia_CoreAPI.DTOs.Solitaires.Solitaires_Transaction
         public string? AddressLine1 { get; set; }
         public string? AddressLine2 { get; set; }
         public string? AddressLine3 { get; set; }
+        public string? SalesPersons { get; set; }
+        public string? BrokerName { get; set; }
         public string? ShipVia { get; set; }
         public string? Tracking { get; set; }
+        public string? Through { get; set; }
+        public string? Mobile { get; set; }
+        public string? ContactPerson { get; set; }
+        public double CGSTPer { get; set; }
+        public double SGSTPer { get; set; }
+        public double IGSTPer { get; set; }
+        public double CGSTAmount { get; set; }
+        public double SGSTAmount { get; set; }
+        public double IGSTAmount { get; set; }
+        public double PlusMinusAmount { get; set; }
+        public double BaseRate { get; set; }
+        public double MasterCurrencyRate { get; set; }
+        public double NetAmount { get; set; }
+        public double FinalAmount { get; set; }
+        public double StockCurrencyFinalAmount { get; set; }
+        public double MasterCurrencyFinalAmount { get; set; }
+        public string? bnm { get; set; }
+        public string? BankAccNo { get; set; }
+        public string? ABARoutingNumber { get; set; }
+        public string? SwiftCode { get; set; }
+        public string? ZelleID { get; set; }
+        public string? BankAddress1 { get; set; }
+        public string? IbanNo { get; set; }
+        public string? CompnyTaxRegisterNumber { get; set; }
         public List<SolitaireSalePrintItemDto> Items { get; set; } = new();
     }
 
