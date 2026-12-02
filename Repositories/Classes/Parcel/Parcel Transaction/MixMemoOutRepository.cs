@@ -532,6 +532,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                 RoundDate = header.RoundDate.HasValue ? header.RoundDate.Value.ToString("MM/dd/yyyy") : null,
                 DueDays = header.DueDays,
                 PartyName = header.PartyName,
+                BrokerName = header.BrokerName,
                 AddressLine1 = header.AddressLine1,
                 AddressLine2 = header.AddressLine2,
                 AddressLine3 = header.AddressLine3,
@@ -957,6 +958,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
             public DateTime? RoundDate { get; set; }
             public short DueDays { get; set; }
             public string? PartyName { get; set; }
+            public string? BrokerName { get; set; }
             public string? AddressLine1 { get; set; }
             public string? AddressLine2 { get; set; }
             public string? AddressLine3 { get; set; }

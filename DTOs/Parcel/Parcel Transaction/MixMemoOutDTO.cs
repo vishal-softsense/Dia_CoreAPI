@@ -259,6 +259,7 @@ namespace Dia_CoreAPI.DTOs.Parcel.Parcel_Transaction
         public string? InvNo { get; set; }
         public short DueDays { get; set; }
         public string? PartyName { get; set; }
+        public string? BrokerName { get; set; }
         public string? AddressLine1 { get; set; }
         public string? AddressLine2 { get; set; }
         public string? AddressLine3 { get; set; }
