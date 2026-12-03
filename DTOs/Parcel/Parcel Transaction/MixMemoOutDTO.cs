@@ -243,6 +243,7 @@ namespace Dia_CoreAPI.DTOs.Parcel.Parcel_Transaction
         public double Rate { get; set; }
         public string? Back { get; set; }
         public double MasterCurrencyAmount { get; set; }
+        public double StockCurrencyAmount { get; set; }
         /// <summary>MVC MixMemoDualPrint Return Cts / Kept Cts</summary>
         public double ReturnCarats { get; set; }
         public double IssueCarats { get; set; }
@@ -274,6 +275,16 @@ namespace Dia_CoreAPI.DTOs.Parcel.Parcel_Transaction
         public double PlusMinusAmount { get; set; }
         public double BaseRate { get; set; }
         public double FinalAmount { get; set; }
+        public int CurCode { get; set; }
+        public string? Currency { get; set; }
+        public string? CurrencySymbol { get; set; }
+        public string? StockSymbol { get; set; }
+        public string? MasterSymbol { get; set; }
+        public double SubTotal { get; set; }
+        public double Charges { get; set; }
+        public double Discount { get; set; }
+        public double MasterCurrencyFinalAmount { get; set; }
+        public double StockCurrencyFinalAmount { get; set; }
         public List<MixMemoOutPrintItemDto> Items { get; set; } = new();
     }
 

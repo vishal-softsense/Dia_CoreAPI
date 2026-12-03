@@ -524,6 +524,15 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                 return null;
 
             var header = rows[0];
+            var currencyInfo = await ResolvePrintCurrencyAsync(header.CurCode, companyId);
+            double itemAmountSum = rows.Sum(dr =>
+                dr.Amount != 0
+                    ? dr.Amount
+                    : (currencyInfo.IsStock ? dr.StockCurrencyAmount : dr.MasterCurrencyAmount));
+            double subTotal = header.TotAmount != 0 ? header.TotAmount : itemAmountSum;
+            double charges = header.FreightCharges + header.LabCharges + (header.PlusMinusAmount > 0 ? header.PlusMinusAmount : 0);
+            double discount = header.PlusMinusAmount < 0 ? Math.Abs(header.PlusMinusAmount) : 0;
+
             var result = new MixMemoOutPrintViewDto
             {
                 InvNo = header.InvNo,
@@ -546,6 +555,16 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                 PlusMinusAmount = header.PlusMinusAmount,
                 BaseRate = header.BaseRate,
                 FinalAmount = header.FinalAmount,
+                CurCode = header.CurCode,
+                Currency = currencyInfo.Currency,
+                CurrencySymbol = currencyInfo.CurrencySymbol,
+                StockSymbol = currencyInfo.StockSymbol,
+                MasterSymbol = currencyInfo.MasterSymbol,
+                SubTotal = subTotal,
+                Charges = charges,
+                Discount = discount,
+                MasterCurrencyFinalAmount = header.MasterCurrencyFinalAmount,
+                StockCurrencyFinalAmount = header.StockCurrencyFinalAmount,
                 Items = new List<MixMemoOutPrintItemDto>()
             };
 
@@ -560,7 +579,9 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                     Qty = dr.Pcs,
                     Weight = dr.Carats,
                     PricePerCarat = dr.Rate,
-                    Amount = dr.Amount,
+                    Amount = dr.Amount != 0
+                        ? dr.Amount
+                        : (currencyInfo.IsStock ? dr.StockCurrencyAmount : dr.MasterCurrencyAmount),
                     ShapeId = dr.ShapeId,
                     ColorId = dr.ColorId,
                     ClarityId = dr.ClarityId,
@@ -573,6 +594,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                     Rate = dr.Rate,
                     Back = dr.Back,
                     MasterCurrencyAmount = dr.MasterCurrencyAmount,
+                    StockCurrencyAmount = dr.StockCurrencyAmount,
                     ReturnCarats = dr.ReturnCarats,
                     IssueCarats = dr.IssueCarats
                 });
@@ -976,6 +998,14 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
             public double PlusMinusAmount { get; set; }
             public double BaseRate { get; set; }
             public double FinalAmount { get; set; }
+            public int CurCode { get; set; }
+            public double TotAmount { get; set; }
+            public double NetAmount { get; set; }
+            public double NetMAmount { get; set; }
+            public double FreightCharges { get; set; }
+            public double LabCharges { get; set; }
+            public double MasterCurrencyFinalAmount { get; set; }
+            public double StockCurrencyFinalAmount { get; set; }
             public string? LotNo { get; set; }
             public string? lotno { get; set; }
             public string? ItemName { get; set; }
@@ -983,6 +1013,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
             public double Carats { get; set; }
             public double Rate { get; set; }
             public double MasterCurrencyAmount { get; set; }
+            public double StockCurrencyAmount { get; set; }
             public double ReturnCarats { get; set; }
             public double IssueCarats { get; set; }
             public string? ShapeId { get; set; }
@@ -996,6 +1027,72 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
             public string? CertificateNo { get; set; }
             public string? Back { get; set; }
             public double Amount { get; set; }
+        }
+
+        private async Task<(string Currency, string CurrencySymbol, string StockSymbol, string MasterSymbol, bool IsStock)>
+            ResolvePrintCurrencyAsync(int curCode, string companyId)
+        {
+            var settingRows = (await _sqlDataAccess.SelectRawSql<PrintSettingRow>(
+                "SELECT Name, Value FROM TabSettingMaster WHERE Name IN ('SSymbol', 'MSymbol')",
+                companyId)).ToList();
+
+            var sSetting = settingRows.FirstOrDefault(x => string.Equals(x.Name, "SSymbol", StringComparison.OrdinalIgnoreCase))?.Value?.Trim();
+            var mSetting = settingRows.FirstOrDefault(x => string.Equals(x.Name, "MSymbol", StringComparison.OrdinalIgnoreCase))?.Value?.Trim();
+
+            var currencyRows = (await _sqlDataAccess.SelectRawSql<PrintCurrencyRow>(
+                "SELECT ID AS Id, Symbol, MasterCurrencyRate, StockCurrencyRate FROM TabCurrencyMaster",
+                companyId)).ToList();
+
+            var stockRow = currencyRows.FirstOrDefault(x => Math.Abs(x.StockCurrencyRate - 1) < 0.0001);
+            var masterRow = currencyRows.FirstOrDefault(x => Math.Abs(x.MasterCurrencyRate - 1) < 0.0001);
+
+            string stockSymbol = !string.IsNullOrWhiteSpace(sSetting)
+                ? sSetting
+                : (stockRow?.Symbol?.Trim() ?? "USD");
+            string masterSymbol = !string.IsNullOrWhiteSpace(mSetting)
+                ? mSetting
+                : (masterRow?.Symbol?.Trim() ?? "INR");
+
+            var txRow = curCode > 0 ? currencyRows.FirstOrDefault(x => x.Id == curCode) : null;
+            string currency = !string.IsNullOrWhiteSpace(txRow?.Symbol)
+                ? txRow.Symbol!.Trim()
+                : stockSymbol;
+
+            bool isStock = (txRow != null && Math.Abs(txRow.StockCurrencyRate - 1) < 0.0001)
+                || string.Equals(currency, stockSymbol, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(currency, "USD", StringComparison.OrdinalIgnoreCase)
+                || currency == "$";
+
+            string currencySymbol = FormatPrintCurrencySymbol(currency);
+            return (currency, currencySymbol, stockSymbol, masterSymbol, isStock);
+        }
+
+        private static string FormatPrintCurrencySymbol(string? currency)
+        {
+            var trimmed = currency?.Trim() ?? string.Empty;
+            if (string.IsNullOrEmpty(trimmed)) return string.Empty;
+            if (string.Equals(trimmed, "USD", StringComparison.OrdinalIgnoreCase) || trimmed == "$")
+                return "$";
+            if (string.Equals(trimmed, "INR", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(trimmed, "RS", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(trimmed, "RS.", StringComparison.OrdinalIgnoreCase)
+                || trimmed == "₹")
+                return "₹";
+            return trimmed;
+        }
+
+        private class PrintSettingRow
+        {
+            public string? Name { get; set; }
+            public string? Value { get; set; }
+        }
+
+        private class PrintCurrencyRow
+        {
+            public int Id { get; set; }
+            public string? Symbol { get; set; }
+            public double MasterCurrencyRate { get; set; }
+            public double StockCurrencyRate { get; set; }
         }
 
         private class ShipViaRow
