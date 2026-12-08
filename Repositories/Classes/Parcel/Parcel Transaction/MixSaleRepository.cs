@@ -1359,11 +1359,28 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
             var stockSymbol = await _sqlDataAccess.ExecuteQuerySingle<string>(
                 "SELECT Value FROM TabSettingMaster WHERE Name = 'SSymbol'",
                 new { },
-                companyId) ?? "USD";
+                companyId);
+            if (string.IsNullOrWhiteSpace(stockSymbol))
+            {
+                stockSymbol = await _sqlDataAccess.ExecuteQuerySingle<string>(
+                    "SELECT TOP 1 Symbol FROM TabCurrencyMaster WHERE StockCurrencyRate = 1",
+                    new { },
+                    companyId);
+            }
+            stockSymbol = string.IsNullOrWhiteSpace(stockSymbol) ? "USD" : stockSymbol.Trim();
+
             var masterSymbol = await _sqlDataAccess.ExecuteQuerySingle<string>(
                 "SELECT Value FROM TabSettingMaster WHERE Name = 'MSymbol'",
                 new { },
-                companyId) ?? "INR";
+                companyId);
+            if (string.IsNullOrWhiteSpace(masterSymbol))
+            {
+                masterSymbol = await _sqlDataAccess.ExecuteQuerySingle<string>(
+                    "SELECT TOP 1 Symbol FROM TabCurrencyMaster WHERE MasterCurrencyRate = 1",
+                    new { },
+                    companyId);
+            }
+            masterSymbol = string.IsNullOrWhiteSpace(masterSymbol) ? "INR" : masterSymbol.Trim();
 
             // MVC SqlDataAccess.GetSCurID → EXEC GetCurrencyDetail @Type='SCurID'
             var sCurParam = new Dictionary<string, object> { { "@Type", "SCurID" }, { "@Where", "" } };
