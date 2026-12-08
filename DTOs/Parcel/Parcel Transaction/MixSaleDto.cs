@@ -437,7 +437,12 @@ namespace Dia_CoreAPI.DTOs.Parcel.Parcel_Transaction
         public string? StockSymbol { get; set; }
         public string? MasterSymbol { get; set; }
         public string? Symbol { get; set; }
+        public int CurCode { get; set; }
         public double BaseRate { get; set; }
+        public double MasterCurrencyRate { get; set; }
+        public double StockCurrencyRate { get; set; }
+        public double MasterCurrencyFinalAmount { get; set; }
+        public double StockCurrencyFinalAmount { get; set; }
         public string? PartyName { get; set; }
         public string? AddressLine1 { get; set; }
         public string? AddressLine2 { get; set; }

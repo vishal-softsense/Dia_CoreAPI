@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -31,23 +31,76 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Financial_Reports
 
         public async Task<LedgerReportDropdownsDTO> GetDropdownDataAsync(string companyId)
         {
-            var dataList = (await _repository.GetTransactionDropDownAsync(companyId)).ToList();
+            var dropTask = _repository.GetTransactionDropDownAsync(companyId);
+            var curTask = _repository.GetCompanyCurrenciesAsync(companyId);
+            await Task.WhenAll(dropTask, curTask);
+
+            var dataList = (await dropTask).ToList();
+            var companyCurrencies = await curTask;
+            var extraCurrencies = FilterExtraCurrencies(companyCurrencies);
 
             return new LedgerReportDropdownsDTO
             {
-                Currency = dataList.Where(x => string.Equals(x.Type, "Currency", StringComparison.OrdinalIgnoreCase)).ToList()
+                Currency = dataList.Where(x => string.Equals(x.Type, "Currency", StringComparison.OrdinalIgnoreCase)).ToList(),
+                CompanyCurrencies = companyCurrencies,
+                ExtraCurrencies = extraCurrencies
             };
+        }
+
+        public async Task<List<LedgerCurrencyInfoDTO>> GetExtraCurrenciesAsync(string companyId)
+        {
+            var companyCurrencies = await _repository.GetCompanyCurrenciesAsync(companyId);
+            return FilterExtraCurrencies(companyCurrencies);
         }
 
         public async Task<IEnumerable<DualLedgerRowDTO>> GetLedgerReportViewsAsync(
             LedgerReportFilterDTO filter,
             string companyId)
         {
-            return await _repository.GetLedgerDataDatewiseAsync(
+            var rowsTask = _repository.GetLedgerDataDatewiseAsync(
                 filter.Party,
                 filter.FromDate,
                 filter.ToDate,
                 companyId);
+            var curTask = _repository.GetCompanyCurrenciesAsync(companyId);
+            await Task.WhenAll(rowsTask, curTask);
+
+            var rows = (await rowsTask).ToList();
+            var extraCurrencies = FilterExtraCurrencies(await curTask);
+            if (extraCurrencies.Count == 0)
+                return rows;
+
+            foreach (var row in rows)
+            {
+                decimal sDebit = ToDecimal(row.SDebitAmount);
+                decimal sCredit = ToDecimal(row.SCreditAmount);
+                bool hasLeft = row.Date != null || row.DueDate != null || !string.IsNullOrEmpty(row.VType)
+                    || !string.IsNullOrEmpty(row.Account) || sDebit != 0m || ToDecimal(row.MDebitAmount) != 0m;
+                bool hasRight = row.Date1 != null || row.DueDate1 != null || !string.IsNullOrEmpty(row.VType1)
+                    || !string.IsNullOrEmpty(row.Account1) || sCredit != 0m || ToDecimal(row.MCreditAmount) != 0m;
+
+                foreach (var cur in extraCurrencies)
+                {
+                    string key = cur.Symbol;
+                    if (hasLeft)
+                    {
+                        decimal leftExtra = row.CurCode == cur.ID && row.DebitAmount != 0m
+                            ? Math.Round(row.DebitAmount, 2, MidpointRounding.AwayFromZero)
+                            : ConvertStockToCurrency(sDebit, cur);
+                        row.ExtraDebitAmounts[key] = leftExtra;
+                    }
+
+                    if (hasRight)
+                    {
+                        decimal rightExtra = row.CurCode1 == cur.ID && row.CreditAmount1 != 0m
+                            ? Math.Round(row.CreditAmount1, 2, MidpointRounding.AwayFromZero)
+                            : ConvertStockToCurrency(sCredit, cur);
+                        row.ExtraCreditAmounts[key] = rightExtra;
+                    }
+                }
+            }
+
+            return rows;
         }
 
         public async Task<IEnumerable<LedgerListDetailDTO>> GetLedgerReporList1Async(
@@ -66,7 +119,57 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Financial_Reports
             string fromDate = filter.FromDate.ToString("yyyy-MM-dd hh:mm:ss tt", CultureInfo.InvariantCulture);
             string toDate = filter.ToDate.ToString("yyyy-MM-dd hh:mm:ss tt", CultureInfo.InvariantCulture);
 
-            return await _repository.GetLedgerDataList1Async(fromDate, toDate, filter.Party, companyId);
+            var rowsTask = _repository.GetLedgerDataList1Async(fromDate, toDate, filter.Party, companyId);
+            var curTask = _repository.GetCompanyCurrenciesAsync(companyId);
+            await Task.WhenAll(rowsTask, curTask);
+
+            var rows = (await rowsTask).ToList();
+            var extraCurrencies = FilterExtraCurrencies(await curTask);
+            if (extraCurrencies.Count > 0)
+            {
+                foreach (var row in rows)
+                {
+                    foreach (var cur in extraCurrencies)
+                    {
+                        string key = cur.Symbol;
+                        row.ExtraDebitAmounts[key] = ConvertStockToCurrency(row.StockDebit, cur);
+                        row.ExtraCreditAmounts[key] = ConvertStockToCurrency(row.StockCredit, cur);
+                        row.ExtraFinalAmounts[key] = ConvertStockToCurrency(row.StockFinalAmount, cur);
+                    }
+                }
+            }
+
+            return rows;
+        }
+
+        private static List<LedgerCurrencyInfoDTO> FilterExtraCurrencies(IEnumerable<LedgerCurrencyInfoDTO> currencies)
+        {
+            return (currencies ?? Enumerable.Empty<LedgerCurrencyInfoDTO>())
+                .Where(c => c.MasterCurrencyRate != 1m
+                         && c.StockCurrencyRate != 1m
+                         && !string.IsNullOrWhiteSpace(c.Symbol))
+                .ToList();
+        }
+
+        private static decimal ConvertStockToCurrency(decimal stockAmt, LedgerCurrencyInfoDTO currency)
+        {
+            if (stockAmt == 0m || currency.StockCurrencyRate <= 0m) return 0m;
+            decimal converted = string.Equals(currency.StockCurrencyOperator, "/", StringComparison.Ordinal)
+                ? stockAmt * currency.StockCurrencyRate
+                : stockAmt / currency.StockCurrencyRate;
+            return Math.Round(converted, 2, MidpointRounding.AwayFromZero);
+        }
+
+        private static decimal ToDecimal(object? value)
+        {
+            if (value == null || value == DBNull.Value) return 0m;
+            return decimal.TryParse(
+                Convert.ToString(value, CultureInfo.InvariantCulture),
+                NumberStyles.Any,
+                CultureInfo.InvariantCulture,
+                out decimal n)
+                ? n
+                : 0m;
         }
 
         /// <summary>

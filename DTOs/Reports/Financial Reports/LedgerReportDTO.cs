@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
 using StockBasicDataDto = Dia_CoreAPI.DTOs.StockAccount.BasicDataDto;
@@ -8,6 +8,32 @@ namespace Dia_CoreAPI.DTOs.Reports.Financial_Reports
     public class LedgerReportDropdownsDTO
     {
         public List<StockBasicDataDto> Currency { get; set; } = new();
+        public List<LedgerCurrencyInfoDTO> CompanyCurrencies { get; set; } = new();
+        public List<LedgerCurrencyInfoDTO> ExtraCurrencies { get; set; } = new();
+    }
+
+    public class LedgerCurrencyInfoDTO
+    {
+        [JsonPropertyName("ID")]
+        public int ID { get; set; }
+
+        [JsonPropertyName("Name")]
+        public string Name { get; set; } = string.Empty;
+
+        [JsonPropertyName("Symbol")]
+        public string Symbol { get; set; } = string.Empty;
+
+        [JsonPropertyName("MasterCurrencyOperator")]
+        public string MasterCurrencyOperator { get; set; } = "*";
+
+        [JsonPropertyName("StockCurrencyOperator")]
+        public string StockCurrencyOperator { get; set; } = "*";
+
+        [JsonPropertyName("MasterCurrencyRate")]
+        public decimal MasterCurrencyRate { get; set; }
+
+        [JsonPropertyName("StockCurrencyRate")]
+        public decimal StockCurrencyRate { get; set; }
     }
 
     public class LedgerReportFilterDTO
@@ -85,6 +111,30 @@ namespace Dia_CoreAPI.DTOs.Reports.Financial_Reports
 
         [JsonPropertyName("VCode1")]
         public object? VCode1 { get; set; }
+
+        [JsonPropertyName("CurCode")]
+        public int CurCode { get; set; }
+
+        [JsonPropertyName("DebitAmount")]
+        public decimal DebitAmount { get; set; }
+
+        [JsonPropertyName("CreditAmount")]
+        public decimal CreditAmount { get; set; }
+
+        [JsonPropertyName("CurCode1")]
+        public int CurCode1 { get; set; }
+
+        [JsonPropertyName("DebitAmount1")]
+        public decimal DebitAmount1 { get; set; }
+
+        [JsonPropertyName("CreditAmount1")]
+        public decimal CreditAmount1 { get; set; }
+
+        [JsonPropertyName("ExtraDebitAmounts")]
+        public Dictionary<string, decimal> ExtraDebitAmounts { get; set; } = new();
+
+        [JsonPropertyName("ExtraCreditAmounts")]
+        public Dictionary<string, decimal> ExtraCreditAmounts { get; set; } = new();
     }
 
     /// <summary>
@@ -130,6 +180,18 @@ namespace Dia_CoreAPI.DTOs.Reports.Financial_Reports
 
         [JsonPropertyName("GCode")]
         public long GCode { get; set; }
+
+        [JsonPropertyName("CurCode")]
+        public int CurCode { get; set; }
+
+        [JsonPropertyName("ExtraDebitAmounts")]
+        public Dictionary<string, decimal> ExtraDebitAmounts { get; set; } = new();
+
+        [JsonPropertyName("ExtraCreditAmounts")]
+        public Dictionary<string, decimal> ExtraCreditAmounts { get; set; } = new();
+
+        [JsonPropertyName("ExtraFinalAmounts")]
+        public Dictionary<string, decimal> ExtraFinalAmounts { get; set; } = new();
     }
 
     /// <summary>
