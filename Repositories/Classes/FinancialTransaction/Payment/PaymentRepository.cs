@@ -196,12 +196,14 @@ namespace Dia_CoreAPI.Repositories.Classes.FinancialTransaction.Payment
 
             long mCurId = await GetCurrencyIdAsync("MCurID", companyId);
             long sCurId = await GetCurrencyIdAsync("SCurID", companyId);
+            var currencyDetails = await GetCurrencyMasterDetailsAsync(companyId);
 
             return new PaymentPageDataDto
             {
                 CurrencyList = masterData
                     .Where(x => string.Equals(x.Type, "Currency", StringComparison.OrdinalIgnoreCase))
                     .ToList(),
+                CurrencyDetails = currencyDetails,
                 DefaultCurrencyCode = defaultCurrencyCode,
                 MBaseRate = mBaseRate,
                 SBaseRate = sBaseRate,
@@ -270,6 +272,9 @@ namespace Dia_CoreAPI.Repositories.Classes.FinancialTransaction.Payment
         {
             long mCurId = await GetCurrencyIdAsync("MCurID", companyId);
             long sCurId = await GetCurrencyIdAsync("SCurID", companyId);
+            var allCurIds = await GetAllCurrencyIdsAsync(sCurId, mCurId, companyId);
+            string curInDoubleQuoted = string.Join(",", allCurIds.Select(id => "''" + id + "''"));
+            string curInPlain = string.Join(",", allCurIds);
             string mode = (request.Mode ?? "Invoice").Trim();
             string trnType = request.TrnType ?? "";
             string party = request.Party ?? "0";
@@ -278,9 +283,9 @@ namespace Dia_CoreAPI.Repositories.Classes.FinancialTransaction.Payment
 
             if (string.Equals(mode, "Adat", StringComparison.OrdinalIgnoreCase))
             {
-                // MVC GetAdatList: both currencies + ADATCODE
+                // Include all configured currencies (e.g., USD, INR, AED) + ADATCODE
                 string whereClause =
-                    "AND TSP.CurCode IN (''" + sCurId + "'',''" + mCurId + "'') AND TSP.ADATCODE IN(" + party + ")";
+                    "AND TSP.CurCode IN (" + curInDoubleQuoted + ") AND TSP.ADATCODE IN(" + party + ")";
                 string sql =
                     "Exec [GetAdatandBrokeragePaymentInvList] @ExtrnType ='" + EscapeSql(trnType) +
                     "',@TrnType = 'OnAdat',@Where = '" + whereClause +
@@ -292,9 +297,9 @@ namespace Dia_CoreAPI.Repositories.Classes.FinancialTransaction.Payment
             }
             else if (string.Equals(mode, "Brokerage", StringComparison.OrdinalIgnoreCase))
             {
-                // MVC GetBrokerageList: unquoted IN list + BrokerCode
+                // Include all configured currencies + BrokerCode
                 string whereClause =
-                    " AND tsp.CurCode IN (" + sCurId + "," + mCurId + ") AND tsp.BrokerCode IN(" + party + ")";
+                    " AND tsp.CurCode IN (" + curInPlain + ") AND tsp.BrokerCode IN(" + party + ")";
                 string sql =
                     "Exec [GetAdatandBrokeragePaymentInvList]  @ExtrnType = '" + EscapeSql(trnType) +
                     "',@TrnType = 'OnBrokerage',@Where = '" + whereClause +
@@ -306,12 +311,12 @@ namespace Dia_CoreAPI.Repositories.Classes.FinancialTransaction.Payment
             }
             else
             {
-                // MVC get-inv: GetPendingPaymentInvList
+                // MVC get-inv: GetPendingPaymentInvList (allow stock-only filter when paying in stock, else all currencies)
                 string where;
                 if (request.Currency == sCurId)
                     where = " AND TSP.CurCode IN (" + sCurId + ")";
                 else
-                    where = " AND TSP.CurCode IN (''" + sCurId + "'',''" + mCurId + "'')";
+                    where = " AND TSP.CurCode IN (" + curInDoubleQuoted + ")";
 
                 string sql =
                     " EXEC [GetPendingPaymentInvList] @TrnType = '" + EscapeSql(trnType) +
@@ -319,25 +324,7 @@ namespace Dia_CoreAPI.Repositories.Classes.FinancialTransaction.Payment
                 rows = (await _sqlDataAccess.SelectRawSql<PaymentPendingInvRow>(sql, companyId)).ToList();
             }
 
-            return rows.Select(r => new PaymentPendingInvDto
-            {
-                Date = r.Date,
-                InvNo = r.InvNo,
-                InvCode = r.InvCode,
-                DueDate = r.DueDate,
-                BillNo = r.BillNo,
-                TotCts = r.TotCts,
-                Symbol = r.Symbol,
-                SCurAmt = r.SCurAmt,
-                BaseRate = r.BaseRate,
-                MCurAmt = r.MCurAmt,
-                AdUSDAmount = r.AdUSDAmount,
-                PayINRRate = r.PayINRRate,
-                AdINRCurAmt = r.AdINRCurAmt,
-                RemUSDAmount = r.RemUSDAmount,
-                RemINRCurAmt = r.RemINRCurAmt,
-                TrnType = r.TrnType
-            }).ToList();
+            return rows.Select(MapPending).ToList();
         }
 
         public async Task<(bool Success, string Message)> AddAsync(PaymentSaveRequest request, string userId, string companyId)
@@ -383,30 +370,7 @@ namespace Dia_CoreAPI.Repositories.Classes.FinancialTransaction.Payment
                         string jvCodeStr = await ExecuteCommonDataScalarAsync(conn, trans, "JVCode",
                             " and Gcode ='" + maxGcode + "' and dacccode='" + request.trnacc + "'");
                         long jvCode = long.TryParse(jvCodeStr, out var jc) ? jc : 0;
-
-                        foreach (var payment in lines)
-                        {
-                            if (payment.AdSCurAmt > 0 && request.SRate == 1)
-                            {
-                                await InsertPayRecAsync(conn, trans, request.TransDate,
-                                    Convert.ToInt64(payment.InvCode), jvCode,
-                                    Math.Abs(payment.AdSCurAmt), request.CurCode.ToString(),
-                                    Math.Round(request.BaseRate, 4), discType,
-                                    Math.Round(request.BaseRate, 4), Math.Round(payment.AdMCurAmt, 4),
-                                    Math.Round(request.SRate, 4), Math.Round(payment.AdSCurAmt, 4),
-                                    usercode, userId, companyId);
-                            }
-                            else if (payment.AdMCurAmt > 0 && request.BaseRate == 1)
-                            {
-                                await InsertPayRecAsync(conn, trans, request.TransDate,
-                                    Convert.ToInt64(payment.InvCode), jvCode,
-                                    Math.Abs(payment.AdMCurAmt), request.CurCode.ToString(),
-                                    Math.Round(request.BaseRate, 4), discType,
-                                    Math.Round(request.BaseRate, 4), Math.Round(payment.AdMCurAmt, 4),
-                                    Math.Round(request.SRate, 4), Math.Round(payment.AdSCurAmt, 4),
-                                    usercode, userId, companyId);
-                            }
-                        }
+                        await InsertPayRecLinesAsync(conn, trans, request, lines, jvCode, discType, usercode, userId, companyId);
                     }
 
                     _ = vouNo;
@@ -439,30 +403,7 @@ namespace Dia_CoreAPI.Repositories.Classes.FinancialTransaction.Payment
                         string jvCodeStr = await ExecuteCommonDataScalarAsync(conn, trans, "JVCode",
                             " and Gcode ='" + maxGcode + "' and cacccode='" + request.trnacc + "'");
                         long jvCode = long.TryParse(jvCodeStr, out var jc) ? jc : 0;
-
-                        foreach (var payment in lines)
-                        {
-                            if (payment.AdMCurAmt > 0 && request.BaseRate == 1)
-                            {
-                                await InsertPayRecAsync(conn, trans, request.TransDate,
-                                    Convert.ToInt64(payment.InvCode), jvCode,
-                                    Math.Abs(payment.AdMCurAmt), request.CurCode.ToString(),
-                                    Math.Round(request.BaseRate, 4), discType,
-                                    Math.Round(request.BaseRate, 4), Math.Round(payment.AdMCurAmt, 4),
-                                    Math.Round(request.SRate, 4), Math.Round(payment.AdSCurAmt, 4),
-                                    usercode, userId, companyId);
-                            }
-                            else if (payment.AdSCurAmt > 0 && request.SRate == 1)
-                            {
-                                await InsertPayRecAsync(conn, trans, request.TransDate,
-                                    Convert.ToInt64(payment.InvCode), jvCode,
-                                    Math.Abs(payment.AdSCurAmt), request.CurCode.ToString(),
-                                    Math.Round(request.BaseRate, 4), discType,
-                                    Math.Round(request.BaseRate, 4), Math.Round(payment.AdMCurAmt, 4),
-                                    Math.Round(request.SRate, 4), Math.Round(payment.AdSCurAmt, 4),
-                                    usercode, userId, companyId);
-                            }
-                        }
+                        await InsertPayRecLinesAsync(conn, trans, request, lines, jvCode, discType, usercode, userId, companyId);
                     }
 
                     _ = vouNo;
@@ -529,9 +470,13 @@ namespace Dia_CoreAPI.Repositories.Classes.FinancialTransaction.Payment
                 finalResult.Add(MapPending(allocated));
             }
 
+            var allCurIds = await GetAllCurrencyIdsAsync(sCurId, mCurId, companyId);
+            string curInDoubleQuoted = string.Join(",", allCurIds.Select(id => "''" + id + "''"));
+            string curInPlain = string.Join(",", allCurIds);
+
             if (string.Equals(adjType, "Adat", StringComparison.OrdinalIgnoreCase))
             {
-                string whereClause = " AND tsp.CurCode IN (" + sCurId + "," + mCurId + ") AND tsp.AdatCode = " + party;
+                string whereClause = " AND tsp.CurCode IN (" + curInPlain + ") AND tsp.AdatCode = " + party;
                 string sql =
                     "Exec [GetAdatandBrokeragePaymentInvList] @ExtrnType ='" + EscapeSql(trnType) +
                     "',@TrnType = 'OnAdat',@Where = '" + whereClause +
@@ -549,7 +494,7 @@ namespace Dia_CoreAPI.Repositories.Classes.FinancialTransaction.Payment
             }
             else if (string.Equals(adjType, "Brokerage", StringComparison.OrdinalIgnoreCase))
             {
-                string whereClause = " AND tsp.CurCode IN (" + sCurId + "," + mCurId + ") AND tsp.BrokerCode = " + party;
+                string whereClause = " AND tsp.CurCode IN (" + curInPlain + ") AND tsp.BrokerCode = " + party;
                 string sql =
                     "Exec [GetAdatandBrokeragePaymentInvList]  @ExtrnType = '" + EscapeSql(trnType) +
                     "',@TrnType = 'OnBrokerage',@Where = '" + whereClause +
@@ -567,7 +512,7 @@ namespace Dia_CoreAPI.Repositories.Classes.FinancialTransaction.Payment
             }
             else
             {
-                string curFilter = " AND TSP.CurCode IN (''" + sCurId + "'',''" + mCurId + "'')";
+                string curFilter = " AND TSP.CurCode IN (" + curInDoubleQuoted + ")";
                 string sql =
                     " EXEC [GetPendingPaymentInvList] @TrnType = '" + EscapeSql(trnType) +
                     "' , @Party = '" + EscapeSql(party) + "',@where='" + curFilter + "' ";
@@ -632,29 +577,7 @@ namespace Dia_CoreAPI.Repositories.Classes.FinancialTransaction.Payment
                         await cmd.ExecuteNonQueryAsync();
                     }
 
-                    foreach (var payment in lines)
-                    {
-                        if (payment.AdSCurAmt > 0 && request.SRate == 1)
-                        {
-                            await InsertPayRecAsync(conn, trans, request.TransDate,
-                                Convert.ToInt64(payment.InvCode), jvCode,
-                                Math.Abs(payment.AdSCurAmt), request.CurCode.ToString(),
-                                Math.Round(request.BaseRate, 4), discType,
-                                Math.Round(request.BaseRate, 4), Math.Round(payment.AdMCurAmt, 4),
-                                Math.Round(request.SRate, 4), Math.Round(payment.AdSCurAmt, 4),
-                                usercode, userId, companyId);
-                        }
-                        else if (payment.AdMCurAmt > 0 && request.BaseRate == 1)
-                        {
-                            await InsertPayRecAsync(conn, trans, request.TransDate,
-                                Convert.ToInt64(payment.InvCode), jvCode,
-                                Math.Abs(payment.AdMCurAmt), request.CurCode.ToString(),
-                                Math.Round(request.BaseRate, 4), discType,
-                                Math.Round(request.BaseRate, 4), Math.Round(payment.AdMCurAmt, 4),
-                                Math.Round(request.SRate, 4), Math.Round(payment.AdSCurAmt, 4),
-                                usercode, userId, companyId);
-                        }
-                    }
+                    await InsertPayRecLinesAsync(conn, trans, request, lines, jvCode, discType, usercode, userId, companyId);
 
                     _ = vouNo;
                 }
@@ -687,29 +610,7 @@ namespace Dia_CoreAPI.Repositories.Classes.FinancialTransaction.Payment
                         await cmd.ExecuteNonQueryAsync();
                     }
 
-                    foreach (var payment in lines)
-                    {
-                        if (payment.AdMCurAmt > 0 && request.BaseRate == 1)
-                        {
-                            await InsertPayRecAsync(conn, trans, request.TransDate,
-                                Convert.ToInt64(payment.InvCode), jvCode,
-                                Math.Abs(payment.AdMCurAmt), request.CurCode.ToString(),
-                                Math.Round(request.BaseRate, 4), discType,
-                                Math.Round(request.BaseRate, 4), Math.Round(payment.AdMCurAmt, 4),
-                                Math.Round(request.SRate, 4), Math.Round(payment.AdSCurAmt, 4),
-                                usercode, userId, companyId);
-                        }
-                        else if (payment.AdSCurAmt > 0 && request.SRate == 1)
-                        {
-                            await InsertPayRecAsync(conn, trans, request.TransDate,
-                                Convert.ToInt64(payment.InvCode), jvCode,
-                                Math.Abs(payment.AdSCurAmt), request.CurCode.ToString(),
-                                Math.Round(request.BaseRate, 4), discType,
-                                Math.Round(request.BaseRate, 4), Math.Round(payment.AdMCurAmt, 4),
-                                Math.Round(request.SRate, 4), Math.Round(payment.AdSCurAmt, 4),
-                                usercode, userId, companyId);
-                        }
-                    }
+                    await InsertPayRecLinesAsync(conn, trans, request, lines, jvCode, discType, usercode, userId, companyId);
 
                     _ = vouNo;
                 }
@@ -1001,6 +902,59 @@ namespace Dia_CoreAPI.Repositories.Classes.FinancialTransaction.Payment
             return (mCurAmt, sCurAmt);
         }
 
+        private async Task<List<PaymentCurrencyInfoDto>> GetCurrencyMasterDetailsAsync(string companyId)
+        {
+            var param = new Dictionary<string, object>
+            {
+                { "@Type", "Currency" },
+                { "@Where", "" }
+            };
+            var rows = await _sqlDataAccess.SelectDataFromSP<PaymentCurrencyInfoDto>("GetALLMasterList", param, companyId);
+            return rows.ToList();
+        }
+
+        private async Task<List<long>> GetAllCurrencyIdsAsync(long sCurId, long mCurId, string companyId)
+        {
+            var details = await GetCurrencyMasterDetailsAsync(companyId);
+            var ids = details.Select(x => (long)x.ID).Where(id => id > 0).ToList();
+            if (sCurId > 0 && !ids.Contains(sCurId)) ids.Add(sCurId);
+            if (mCurId > 0 && !ids.Contains(mCurId)) ids.Add(mCurId);
+            return ids;
+        }
+
+        private static async Task InsertPayRecLinesAsync(
+            SqlConnection conn,
+            SqlTransaction trans,
+            PaymentSaveRequest request,
+            IEnumerable<PaymentLineDto> lines,
+            long jvCode,
+            string discType,
+            int usercode,
+            string userId,
+            string companyId)
+        {
+            foreach (var payment in lines)
+            {
+                double payAmount;
+                if (payment.AdSCurAmt > 0 && request.SRate == 1)
+                    payAmount = Math.Abs(payment.AdSCurAmt);
+                else if (payment.AdMCurAmt > 0 && request.BaseRate == 1)
+                    payAmount = Math.Abs(payment.AdMCurAmt);
+                else if (payment.AdPayAmt > 0 && (payment.AdSCurAmt > 0 || payment.AdMCurAmt > 0))
+                    payAmount = Math.Abs(payment.AdPayAmt);
+                else
+                    continue;
+
+                await InsertPayRecAsync(conn, trans, request.TransDate,
+                    Convert.ToInt64(payment.InvCode), jvCode,
+                    payAmount, request.CurCode.ToString(),
+                    Math.Round(request.BaseRate, 4), discType,
+                    Math.Round(request.BaseRate, 4), Math.Round(payment.AdMCurAmt, 4),
+                    Math.Round(request.SRate, 4), Math.Round(payment.AdSCurAmt, 4),
+                    usercode, userId, companyId);
+            }
+        }
+
         private static string EscapeSql(string value)
             => (value ?? string.Empty).Replace("'", "''");
 
@@ -1021,6 +975,10 @@ namespace Dia_CoreAPI.Repositories.Classes.FinancialTransaction.Payment
             AdINRCurAmt = r.AdINRCurAmt,
             RemUSDAmount = r.RemUSDAmount,
             RemINRCurAmt = r.RemINRCurAmt,
+            MasterCurrencyRate = r.MasterCurrencyRate,
+            StockCurrencyRate = r.StockCurrencyRate,
+            FinalPayRecAmount = r.FinalPayRecAmount,
+            InvoiceRemainAmount = r.InvoiceRemainAmount,
             TrnType = r.TrnType
         };
 

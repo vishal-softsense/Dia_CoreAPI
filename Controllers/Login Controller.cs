@@ -29,7 +29,31 @@ namespace Dia_CoreAPI.Controllers
                     return Unauthorized(new { Success = false, Message = errorMessage });
                 }
 
-                return Ok(new { Success = true, Token = authResult.Token, User = authResult.User });
+                if (authResult.IsSubscriptionExpired)
+                {
+                    return Ok(new
+                    {
+                        Success = false,
+                        IsSubscriptionExpired = true,
+                        ShowSubscriptionWarning = false,
+                        SubscriptionStatus = authResult.SubscriptionStatus,
+                        SubscriptionMessage = authResult.SubscriptionMessage,
+                        Message = authResult.SubscriptionMessage,
+                        CompanyValidity = authResult.CompanyValidity
+                    });
+                }
+
+                return Ok(new
+                {
+                    Success = true,
+                    Token = authResult.Token,
+                    User = authResult.User,
+                    IsSubscriptionExpired = false,
+                    ShowSubscriptionWarning = authResult.ShowSubscriptionWarning,
+                    SubscriptionStatus = authResult.SubscriptionStatus,
+                    SubscriptionMessage = authResult.SubscriptionMessage,
+                    CompanyValidity = authResult.CompanyValidity
+                });
             }
             catch (Exception ex)
             {
