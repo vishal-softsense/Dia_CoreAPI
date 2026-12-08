@@ -976,8 +976,8 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
             CurrencyContext ctx, int usercode, string userId, string companyId)
         {
 
-            long saleCode = 0;
-            long.TryParse(await ExecuteCommonDataScalarAsync(conn, trans, "Party", " And AccGrpName=''SALE''"), out saleCode);
+            long purchaseCode = 0;
+            long.TryParse(await ExecuteCommonDataScalarAsync(conn, trans, "Party", " And AccGrpName=''Purchase''"), out purchaseCode);
             long vatCode = 0;
             long.TryParse(await ExecuteCommonDataScalarAsync(conn, trans, "Party", " And AccGrpName=''Vat''"), out vatCode);
             long sgstCode = 0;
@@ -993,27 +993,16 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
             long cashCode = 0;
             long.TryParse(await ExecuteCommonDataScalarAsync(conn, trans, "Party", " And AccGrpName=''Cash''"), out cashCode);
 
+            double purchaseJvAmount = Convert.ToDouble(salePur.FinalMAmount);
+            var jvConvert = GetConvertAmount(ctx.MCurCode, purchaseJvAmount, 1, ctx.MCurOperatorM, ctx.MToSCurRate, ctx.SCurOperatorM, ctx.MCurCode, ctx.SCurCode);
 
+            double purchaseJvAmountF = ctx.MCurOperator == "*"
+                ? (ctx.MCurBaseRate != 0 ? purchaseJvAmount / ctx.MCurBaseRate : 0d)
+                : purchaseJvAmount * ctx.MCurBaseRate;
 
-            //long saleCode = long.Parse(await ExecuteCommonDataScalarAsync(conn, trans, "Party", " And AccGrpName=''SALE''"));
-            //long vatCode = long.Parse(await ExecuteCommonDataScalarAsync(conn, trans, "Party", " And AccGrpName=''Vat''"));
-            //long sgstCode = long.Parse(await ExecuteCommonDataScalarAsync(conn, trans, "Party", " And AccGrpName=''SGST''"));
-            //long cgstCode = long.Parse(await ExecuteCommonDataScalarAsync(conn, trans, "Party", " And AccGrpName=''CGST''"));
-            //long igstCode = long.Parse(await ExecuteCommonDataScalarAsync(conn, trans, "Party", " And AccGrpName=''IGST''"));
-            //long brokerageCode = long.Parse(await ExecuteCommonDataScalarAsync(conn, trans, "Party", " And AccGrpName=''Brokerage''"));
-            //long adatAccCode = long.Parse(await ExecuteCommonDataScalarAsync(conn, trans, "Party", " And AccGrpName=''Adat''"));
-            //long cashCode = long.Parse(await ExecuteCommonDataScalarAsync(conn, trans, "Party", " And AccGrpName=''Cash''"));
-
-            float saleJvAmount = salePur.FinalMAmount;
-            var jvConvert = GetConvertAmount(ctx.MCurCode, saleJvAmount, 1, ctx.MCurOperatorM, ctx.MToSCurRate, ctx.SCurOperatorM, ctx.MCurCode, ctx.SCurCode);
-
-            float saleJvAmountF = ctx.MCurOperator == "*"
-                ? (ctx.MCurBaseRate != 0 ? saleJvAmount / ctx.MCurBaseRate : 0f)
-                : saleJvAmount * ctx.MCurBaseRate;
-
-            // Main JV: Debit Party, Credit Sale
-            await InsertJvAsync(conn, trans, salePur.TrnDate, salePur.DueDate, salePur.PartyCode, saleCode,
-                Math.Abs(saleJvAmountF), ctx.CurCode.ToString(), TrnType, maxSPCode, salePur.InvDisc ?? "", 0,
+            // Main JV: Debit Party, Credit Purchase
+            await InsertJvAsync(conn, trans, salePur.TrnDate, salePur.DueDate, salePur.PartyCode, purchaseCode,
+                Math.Abs(purchaseJvAmountF), ctx.CurCode.ToString(), TrnType, maxSPCode, salePur.InvDisc ?? "", 0,
                 salePur.BaseRate, ctx.MCurBaseRate, jvConvert.MCurAmt, ctx.SCurBaseRate, jvConvert.SCurAmt, usercode, userId, companyId);
 
             if (Convert.ToDouble(salePur.BrokerAmount) != 0 && salePur.BrokerCode != null)
@@ -1035,7 +1024,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
             if (Convert.ToDouble(salePur.VatAmount) != 0)
             {
                 var vatConvert = GetConvertAmount(ctx.MCurCode, salePur.VatAmount, 1, ctx.MCurOperatorM, ctx.MToSCurRate, ctx.SCurOperatorM, ctx.MCurCode, 0);
-                await InsertJvAsync(conn, trans, salePur.TrnDate, salePur.DueDate, saleCode, vatCode,
+                await InsertJvAsync(conn, trans, salePur.TrnDate, salePur.DueDate, purchaseCode, vatCode,
                     salePur.VatAmount, ctx.MCurCode.ToString(), TrnType, maxSPCode, salePur.InvDisc ?? "", 0,
                     salePur.BaseRate, ctx.MCurBaseRate, vatConvert.MCurAmt, ctx.SCurBaseRate, vatConvert.SCurAmt, usercode, userId, companyId);
             }
@@ -1043,7 +1032,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
             if (Convert.ToDouble(salePur.SGSTAmt) != 0)
             {
                 var sgstConvert = GetConvertAmount(ctx.MCurCode, salePur.SGSTAmt, 1, ctx.MCurOperatorM, ctx.MToSCurRate, ctx.SCurOperatorM, ctx.MCurCode, 0);
-                await InsertJvAsync(conn, trans, salePur.TrnDate, salePur.DueDate, saleCode, sgstCode,
+                await InsertJvAsync(conn, trans, salePur.TrnDate, salePur.DueDate, purchaseCode, sgstCode,
                     salePur.SGSTAmt, ctx.MCurCode.ToString(), TrnType, maxSPCode, salePur.InvDisc ?? "", 0,
                     salePur.BaseRate, ctx.MCurBaseRate, sgstConvert.MCurAmt, ctx.SCurBaseRate, sgstConvert.SCurAmt, usercode, userId, companyId);
             }
@@ -1051,7 +1040,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
             if (Convert.ToDouble(salePur.CGSTAmt) != 0)
             {
                 var cgstConvert = GetConvertAmount(ctx.MCurCode, salePur.CGSTAmt, 1, ctx.MCurOperatorM, ctx.MToSCurRate, ctx.SCurOperatorM, ctx.MCurCode, 0);
-                await InsertJvAsync(conn, trans, salePur.TrnDate, salePur.DueDate, saleCode, cgstCode,
+                await InsertJvAsync(conn, trans, salePur.TrnDate, salePur.DueDate, purchaseCode, cgstCode,
                     salePur.CGSTAmt, ctx.MCurCode.ToString(), TrnType, maxSPCode, salePur.InvDisc ?? "", 0,
                     salePur.BaseRate, ctx.MCurBaseRate, cgstConvert.MCurAmt, ctx.SCurBaseRate, cgstConvert.SCurAmt, usercode, userId, companyId);
             }
@@ -1059,7 +1048,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
             if (Convert.ToDouble(salePur.IGSTAmt) != 0)
             {
                 var igstConvert = GetConvertAmount(ctx.MCurCode, salePur.IGSTAmt, 1, ctx.MCurOperatorM, ctx.MToSCurRate, ctx.SCurOperatorM, ctx.MCurCode, 0);
-                await InsertJvAsync(conn, trans, salePur.TrnDate, salePur.DueDate, saleCode, igstCode,
+                await InsertJvAsync(conn, trans, salePur.TrnDate, salePur.DueDate, purchaseCode, igstCode,
                     salePur.IGSTAmt, ctx.MCurCode.ToString(), TrnType, maxSPCode, salePur.InvDisc ?? "", 0,
                     salePur.BaseRate, ctx.MCurBaseRate, igstConvert.MCurAmt, ctx.SCurBaseRate, igstConvert.SCurAmt, usercode, userId, companyId);
             }

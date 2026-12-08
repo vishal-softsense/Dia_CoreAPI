@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Text.Json.Serialization;
 
 namespace Dia_CoreAPI.DTOs.Reports.Financial_Reports
@@ -18,22 +18,28 @@ namespace Dia_CoreAPI.DTOs.Reports.Financial_Reports
     /// </summary>
     public class ProfitLossReportDTO
     {
+        [JsonPropertyName("DAccGrpCode")]
+        public long? DAccGrpCode { get; set; }
+
         [JsonPropertyName("DAccGrpName")]
         public string? DAccGrpName { get; set; }
 
         [JsonPropertyName("DMBalAmt")]
-        public decimal DMBalAmt { get; set; }
+        public decimal? DMBalAmt { get; set; }
 
         [JsonPropertyName("DSBalAmt")]
-        public decimal DSBalAmt { get; set; }
+        public decimal? DSBalAmt { get; set; }
+
+        [JsonPropertyName("CAccGrpCode")]
+        public long? CAccGrpCode { get; set; }
 
         [JsonPropertyName("CAccGrpName")]
         public string? CAccGrpName { get; set; }
 
         [JsonPropertyName("CMBalAmt")]
-        public decimal CMBalAmt { get; set; }
+        public decimal? CMBalAmt { get; set; }
 
         [JsonPropertyName("CSBalAmt")]
-        public decimal CSBalAmt { get; set; }
+        public decimal? CSBalAmt { get; set; }
     }
 }

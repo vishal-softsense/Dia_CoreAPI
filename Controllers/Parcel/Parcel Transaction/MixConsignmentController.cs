@@ -144,7 +144,7 @@ namespace Dia_CoreAPI.Controllers.Parcel.Parcel_Transaction
 
         [HttpPost("lot-detail")]
         public async Task<IActionResult> LotDetail([FromBody] MixConsignmentLotRequest request)
-        {
+            {
             try
             {
                 if (string.IsNullOrWhiteSpace(request?.LotNo))
