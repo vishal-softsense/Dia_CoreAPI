@@ -65,9 +65,21 @@ namespace Dia_CoreAPI.DTOs.FinancialTransaction.Payment
         public string AdjustmentType { get; set; } = "Payment";
     }
 
+    public class PaymentCurrencyInfoDto
+    {
+        public int ID { get; set; }
+        public string? Name { get; set; }
+        public string? Symbol { get; set; }
+        public string? MasterCurrencyOperator { get; set; }
+        public string? StockCurrencyOperator { get; set; }
+        public float MasterCurrencyRate { get; set; }
+        public float StockCurrencyRate { get; set; }
+    }
+
     public class PaymentPageDataDto
     {
         public List<BasicDataDto> CurrencyList { get; set; } = new();
+        public List<PaymentCurrencyInfoDto> CurrencyDetails { get; set; } = new();
         public string? DefaultCurrencyCode { get; set; }
         public float MBaseRate { get; set; }
         public float SBaseRate { get; set; }
@@ -112,6 +124,10 @@ namespace Dia_CoreAPI.DTOs.FinancialTransaction.Payment
         public double AdINRCurAmt { get; set; }
         public double RemUSDAmount { get; set; }
         public double RemINRCurAmt { get; set; }
+        public double MasterCurrencyRate { get; set; }
+        public double StockCurrencyRate { get; set; }
+        public double FinalPayRecAmount { get; set; }
+        public double InvoiceRemainAmount { get; set; }
         public string? TrnType { get; set; }
     }
 
@@ -131,6 +147,8 @@ namespace Dia_CoreAPI.DTOs.FinancialTransaction.Payment
         public float BaseRate { get; set; }
         public float AdMCurAmt { get; set; }
         public float AdSCurAmt { get; set; }
+        /// <summary>Adjusted amount in the selected payment currency (supports 3rd currencies like AED).</summary>
+        public float AdPayAmt { get; set; }
     }
 
     public class PaymentSaveRequest
@@ -217,6 +235,10 @@ namespace Dia_CoreAPI.DTOs.FinancialTransaction.Payment
         public double AdINRCurAmt { get; set; }
         public double RemUSDAmount { get; set; }
         public double RemINRCurAmt { get; set; }
+        public double MasterCurrencyRate { get; set; }
+        public double StockCurrencyRate { get; set; }
+        public double FinalPayRecAmount { get; set; }
+        public double InvoiceRemainAmount { get; set; }
         public string? TrnType { get; set; }
     }
 
