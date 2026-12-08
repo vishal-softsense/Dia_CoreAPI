@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Security.Claims;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -77,9 +77,14 @@ namespace Dia_CoreAPI.Controllers.Reports.Financial_Reports
                     return StatusCode(403, new { success = false, message = "You are not authorized to perform this task." });
                 }
 
-                var list = await _reportService.GetLedgerReportViewsAsync(filter, CompanyId);
-                // MVC: return Json(new { data = list })
-                return new JsonResult(new { data = list }, PascalCaseJson);
+                var listTask = _reportService.GetLedgerReportViewsAsync(filter, CompanyId);
+                var extraTask = _reportService.GetExtraCurrenciesAsync(CompanyId);
+                await Task.WhenAll(listTask, extraTask);
+
+                var list = await listTask;
+                var extraCurrencies = await extraTask;
+                // MVC: return Json(new { data = list }) + dynamic extraCurrencies from TabCurrencyMaster
+                return new JsonResult(new { data = list, extraCurrencies }, PascalCaseJson);
             }
             catch (Exception ex)
             {
@@ -106,9 +111,14 @@ namespace Dia_CoreAPI.Controllers.Reports.Financial_Reports
                     return StatusCode(403, new { success = false, message = "You are not authorized to perform this task." });
                 }
 
-                var reportData = await _reportService.GetLedgerReporList1Async(filter, CompanyId);
-                // MVC: return Json(new { success = true, Data = LdgDetailsdata })
-                return new JsonResult(new { success = true, Data = reportData }, PascalCaseJson);
+                var dataTask = _reportService.GetLedgerReporList1Async(filter, CompanyId);
+                var extraTask = _reportService.GetExtraCurrenciesAsync(CompanyId);
+                await Task.WhenAll(dataTask, extraTask);
+
+                var reportData = await dataTask;
+                var extraCurrencies = await extraTask;
+                // MVC: return Json(new { success = true, Data = LdgDetailsdata }) + dynamic extraCurrencies
+                return new JsonResult(new { success = true, Data = reportData, extraCurrencies }, PascalCaseJson);
             }
             catch (Exception ex)
             {

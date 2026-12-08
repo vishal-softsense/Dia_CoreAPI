@@ -1226,6 +1226,13 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
 
             double baseRate = GetPrintDouble(header, "BaseRate", "MasterCurrencyRate");
             if (baseRate <= 0) baseRate = 1;
+            double masterCurrencyRate = GetPrintDouble(header, "MasterCurrencyRate", "BaseRate");
+            if (masterCurrencyRate <= 0) masterCurrencyRate = baseRate;
+            double stockCurrencyRate = GetPrintDouble(header, "StockCurrencyRate");
+            if (stockCurrencyRate <= 0) stockCurrencyRate = 1;
+            int headerCurCode = GetPrintInt(header, "CurCode");
+            double stockCurrencyFinalAmount = GetPrintDouble(header, "StockCurrencyFinalAmount");
+            double masterCurrencyFinalAmount = GetPrintDouble(header, "MasterCurrencyFinalAmount", "FinalMamount");
 
             double finalAmount = useStockAmount
                 ? GetPrintDouble(header, "StockCurrencyFinalAmount", "FinalPayRecAmount", "NetAmount", "TotAmount")
@@ -1259,7 +1266,12 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                 StockSymbol = stockSymbol,
                 MasterSymbol = masterSymbol,
                 Symbol = GetPrintString(header, "Symbol"),
+                CurCode = headerCurCode,
                 BaseRate = baseRate,
+                MasterCurrencyRate = masterCurrencyRate,
+                StockCurrencyRate = stockCurrencyRate,
+                MasterCurrencyFinalAmount = masterCurrencyFinalAmount,
+                StockCurrencyFinalAmount = stockCurrencyFinalAmount,
                 SubTotal = subTotal,
                 Charges = charges,
                 Discount = discount,

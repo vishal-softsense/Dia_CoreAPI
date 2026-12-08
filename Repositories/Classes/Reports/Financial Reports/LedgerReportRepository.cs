@@ -64,6 +64,31 @@ namespace Dia_CoreAPI.Repositories.Classes.Reports.Financial_Reports
                 new Dictionary<string, object>(),
                 companyId);
         }
+
+        public async Task<List<LedgerCurrencyInfoDTO>> GetCompanyCurrenciesAsync(string companyId)
+        {
+            const string sql =
+                "SELECT ID, Name, Symbol, MasterCurrencyOperator, StockCurrencyOperator, MasterCurrencyRate, StockCurrencyRate FROM dbo.TabCurrencyMaster ORDER BY ID";
+            var rows = await _db.SelectDataAdoDynamic(sql, companyId);
+            return rows.Select(r =>
+            {
+                string name = GetString(r, "Name", "name") ?? string.Empty;
+                string symbol = (GetString(r, "Symbol", "symbol") ?? string.Empty).Trim();
+                if (string.IsNullOrWhiteSpace(symbol)) symbol = name.Trim();
+                string mOp = (GetString(r, "MasterCurrencyOperator", "masterCurrencyOperator") ?? "*").Trim();
+                string sOp = (GetString(r, "StockCurrencyOperator", "stockCurrencyOperator") ?? "*").Trim();
+                return new LedgerCurrencyInfoDTO
+                {
+                    ID = (int)GetLong(r, "ID", "id"),
+                    Name = name.Trim(),
+                    Symbol = symbol,
+                    MasterCurrencyOperator = string.IsNullOrWhiteSpace(mOp) ? "*" : mOp,
+                    StockCurrencyOperator = string.IsNullOrWhiteSpace(sOp) ? "*" : sOp,
+                    MasterCurrencyRate = GetDecimal(r, "MasterCurrencyRate", "masterCurrencyRate"),
+                    StockCurrencyRate = GetDecimal(r, "StockCurrencyRate", "stockCurrencyRate")
+                };
+            }).ToList();
+        }
         #endregion
 
         #region Account Code Lookup
@@ -128,7 +153,14 @@ namespace Dia_CoreAPI.Repositories.Classes.Reports.Financial_Reports
                 GCode = NormalizeLedgerCell(GetRawValue(row, "GCode", "gCode", "gcode", "GCODE")),
                 VCode = NormalizeLedgerCell(GetRawValue(row, "VCode", "vCode", "Vcode", "vcode", "VCODE")),
                 GCode1 = NormalizeLedgerCell(GetRawValue(row, "GCode1", "gCode1", "gcode1", "GCODE1")),
-                VCode1 = NormalizeLedgerCell(GetRawValue(row, "VCode1", "vCode1", "vcode1", "VCODE1"))
+                VCode1 = NormalizeLedgerCell(GetRawValue(row, "VCode1", "vCode1", "vcode1", "VCODE1")),
+
+                CurCode = (int)GetLong(row, "CurCode", "curCode"),
+                DebitAmount = GetDecimal(row, "DebitAmount", "debitAmount", "DebitAmt", "debitAmt"),
+                CreditAmount = GetDecimal(row, "CreditAmount", "creditAmount", "CreditAmt", "creditAmt"),
+                CurCode1 = (int)GetLong(row, "CurCode1", "curCode1"),
+                DebitAmount1 = GetDecimal(row, "DebitAmount1", "debitAmount1", "DebitAmt1", "debitAmt1"),
+                CreditAmount1 = GetDecimal(row, "CreditAmount1", "creditAmount1", "CreditAmt1", "creditAmt1")
             };
         }
 
@@ -223,7 +255,8 @@ namespace Dia_CoreAPI.Repositories.Classes.Reports.Financial_Reports
                 MasterFinalAmount = GetDecimal(row, "MasterFinalAmount", "masterFinalAmount"),
                 FormattedJvDate = GetString(row, "FormattedJvDate", "formattedJvDate"),
                 InvNo = GetString(row, "InvNo", "invNo"),
-                GCode = GetLong(row, "GCode", "gCode", "gcode")
+                GCode = GetLong(row, "GCode", "gCode", "gcode"),
+                CurCode = (int)GetLong(row, "CurCode", "curCode", "id", "ID")
             };
         }
 
