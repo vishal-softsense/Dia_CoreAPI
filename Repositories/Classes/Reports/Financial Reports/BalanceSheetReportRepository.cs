@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -62,64 +62,17 @@ namespace Dia_CoreAPI.Repositories.Classes.Reports.Financial_Reports
             string calType,
             string companyId)
         {
-            var escapedType = (type ?? string.Empty).Replace("'", "''");
-            var escapedCalType = (calType ?? string.Empty).Replace("'", "''");
-            string sql =
-                $"EXEC [SPReportBL] @TDate = '{toDate:yyyy-MM-dd}'," +
-                $"@Type = '{escapedType}',@CalType = '{escapedCalType}'";
-
-            var rows = await _db.SelectDataAdoDynamic(sql, companyId);
-            return rows.Select(MapRow).ToList();
-        }
-
-        private static BalanceSheetReportDTO MapRow(dynamic row)
-        {
-            return new BalanceSheetReportDTO
+            var parameters = new Dictionary<string, object>
             {
-                LAccGrpName = GetString(row, "LAccGrpName", "lAccGrpName"),
-                LMBalAmt = GetDecimal(row, "LMBalAmt", "lMBalAmt"),
-                LSBalAmt = GetDecimal(row, "LSBalAmt", "lSBalAmt"),
-                AAccGrpName = GetString(row, "AAccGrpName", "aAccGrpName"),
-                AMBalAmt = GetDecimal(row, "AMBalAmt", "aMBalAmt"),
-                ASBalAmt = GetDecimal(row, "ASBalAmt", "aSBalAmt"),
-                Party = GetString(row, "Party", "party")
+                { "@TDate", toDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) },
+                { "@Type", type ?? string.Empty },
+                { "@CalType", calType ?? string.Empty }
             };
-        }
 
-        private static object? GetRawValue(dynamic row, params string[] keys)
-        {
-            if (row is IDictionary<string, object> dict)
-            {
-                foreach (var key in keys)
-                {
-                    var match = dict.Keys.FirstOrDefault(k =>
-                        string.Equals((k ?? string.Empty).Trim(), key, StringComparison.OrdinalIgnoreCase));
-                    if (match != null)
-                    {
-                        var value = dict[match];
-                        if (value != null && value != DBNull.Value) return value;
-                    }
-                }
-            }
-            return null;
-        }
-
-        private static string? GetString(dynamic row, params string[] keys)
-        {
-            return GetRawValue(row, keys)?.ToString();
-        }
-
-        private static decimal GetDecimal(dynamic row, params string[] keys)
-        {
-            var v = GetRawValue(row, keys);
-            if (v == null) return 0m;
-            return decimal.TryParse(
-                Convert.ToString(v, CultureInfo.InvariantCulture),
-                NumberStyles.Any,
-                CultureInfo.InvariantCulture,
-                out decimal n)
-                ? n
-                : 0m;
+            return await _db.SelectDataFromSP<BalanceSheetReportDTO>(
+                "SPReportBL",
+                parameters,
+                companyId);
         }
     }
 }

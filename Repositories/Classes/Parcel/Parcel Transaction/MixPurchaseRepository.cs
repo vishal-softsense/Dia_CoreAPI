@@ -1488,6 +1488,18 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                 {
                     string itemCodeStr = await ExecuteCommonDataScalarAsync(conn, trans, "ItemCode", " AND LotNo = ''" + im.LotNo + "''");
                     int.TryParse(itemCodeStr, out MaxItemCode);
+
+                    if (LotAlready.ToString() != "0" && MaxItemCode > 0 && PurSCurRate > 0)
+                    {
+                        using (var updCmd = new SqlCommand(
+                            "UPDATE dbo.TabItemMaster SET PurchaseRate = @PurchaseRate WHERE ItemCode = @ItemCode AND ISNULL(DeleteFlag, 0) <> 1",
+                            conn, trans))
+                        {
+                            updCmd.Parameters.Add(new SqlParameter("@PurchaseRate", Math.Round(PurSCurRate, 4)));
+                            updCmd.Parameters.Add(new SqlParameter("@ItemCode", MaxItemCode));
+                            await updCmd.ExecuteNonQueryAsync();
+                        }
+                    }
                 }
                 else
                 {
@@ -1760,14 +1772,14 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
             long CashCode = 0;
             long.TryParse(await ExecuteCommonDataScalarAsync(conn, trans, "Party", " And AccGrpName=''Cash''"), out CashCode);
 
-            float PurJvAmount = salePur.FinalMAmount;
+            double PurJvAmount = Convert.ToDouble(salePur.FinalMAmount);
             var jvConvert = GetConvertAmount(mCurCode, PurJvAmount, 1, mCurOperatorM, mToSCurRate, sCurOperatorM, mCurCode, 0);
             double PurJvMAmount = jvConvert.MCurAmt;
             double PurJvSAmount = jvConvert.SCurAmt;
 
-            float PurchaseJVAMount = 0;
+            double PurchaseJVAMount = 0;
             if (mCurOperator == "*")
-                PurchaseJVAMount = mCurBaseRate != 0 ? PurJvAmount / mCurBaseRate : 0f;
+                PurchaseJVAMount = mCurBaseRate != 0 ? PurJvAmount / mCurBaseRate : 0d;
             if (mCurOperator == "/")
                 PurchaseJVAMount = PurJvAmount * mCurBaseRate;
 
@@ -1967,10 +1979,10 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                 cmd.Parameters.Add(new SqlParameter("@vtype", vType ?? (object)DBNull.Value));
                 cmd.Parameters.Add(new SqlParameter("@vcode", vCode));
                 cmd.Parameters.Add(new SqlParameter("@disc", disc ?? (object)DBNull.Value));
-                cmd.Parameters.Add(new SqlParameter("@Adjustvtype", adjustVCode));
+                cmd.Parameters.Add(new SqlParameter("@Adjustvtype", adjustVType ?? (object)DBNull.Value));
                 cmd.Parameters.Add(new SqlParameter("@Adjustvcode", adjustVCode));
                 cmd.Parameters.Add(new SqlParameter("@BaseRate", baseRate));
-                cmd.Parameters.Add(new SqlParameter("@MasterCurrencyRate", baseRate));
+                cmd.Parameters.Add(new SqlParameter("@MasterCurrencyRate", masterCurrencyRate));
                 cmd.Parameters.Add(new SqlParameter("@MasterCurrencyAmount", masterCurrencyAmount));
                 cmd.Parameters.Add(new SqlParameter("@StockCurrencyRate", stockCurrencyRate));
                 cmd.Parameters.Add(new SqlParameter("@StockCurrencyAmount", stockCurrencyAmount));

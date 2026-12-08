@@ -1460,10 +1460,10 @@ namespace Dia_CoreAPI.Repositories.Classes.Jewellery.JewelleryTransaction
                 cmd.Parameters.Add(new SqlParameter("@vtype", vType ?? (object)DBNull.Value));
                 cmd.Parameters.Add(new SqlParameter("@vcode", vCode));
                 cmd.Parameters.Add(new SqlParameter("@disc", disc ?? (object)DBNull.Value));
-                cmd.Parameters.Add(new SqlParameter("@Adjustvtype", adjustVCode));
+                cmd.Parameters.Add(new SqlParameter("@Adjustvtype", adjustVType ?? (object)DBNull.Value));
                 cmd.Parameters.Add(new SqlParameter("@Adjustvcode", adjustVCode));
                 cmd.Parameters.Add(new SqlParameter("@BaseRate", baseRate));
-                cmd.Parameters.Add(new SqlParameter("@MasterCurrencyRate", baseRate));
+                cmd.Parameters.Add(new SqlParameter("@MasterCurrencyRate", masterCurrencyRate));
                 cmd.Parameters.Add(new SqlParameter("@MasterCurrencyAmount", masterCurrencyAmount));
                 cmd.Parameters.Add(new SqlParameter("@StockCurrencyRate", stockCurrencyRate));
                 cmd.Parameters.Add(new SqlParameter("@StockCurrencyAmount", stockCurrencyAmount));

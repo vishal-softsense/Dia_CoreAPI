@@ -71,46 +71,58 @@ namespace Dia_CoreAPI.Services.Classes.StockAccount
             return await _repository.GetSCurOperatorAsync(currencyId, companyId);
         }
 
-        public async Task<(bool Success, string Message)> AddAccGrpMasterAsync(AccGrpMasterDto model, string companyId)
+        private async Task<(bool Valid, string Message)> ValidateAndNormalizeAccountAsync(
+            AccGrpMasterDto model,
+            string companyId,
+            int? excludeId = null)
         {
             if (string.IsNullOrWhiteSpace(model.AccGrpName))
-            {
                 return (false, "Account Group Name is required.");
+
+            bool isLeafAccount = string.IsNullOrWhiteSpace(model.AG)
+                || string.Equals(model.AG.Trim(), "A", StringComparison.OrdinalIgnoreCase);
+
+            if (isLeafAccount && string.IsNullOrWhiteSpace(model.AccEffCode) && model.AccType > 0)
+            {
+                model.AccEffCode = (await _repository.GetAccEffCodeAsync(model.AccType, companyId))?.Trim() ?? string.Empty;
+                if (string.IsNullOrWhiteSpace(model.AccEffSide))
+                {
+                    model.AccEffSide = (await _repository.GetAccEffSideAsync(model.AccType, companyId))?.Trim() ?? string.Empty;
+                }
             }
 
-            bool exists = await _repository.CheckAccGrpNameExistsAsync(model.AccGrpName, companyId);
+            if (isLeafAccount && string.IsNullOrWhiteSpace(model.AccEffCode))
+                return (false, "Effect Code (AccEffCode) is required for an Account.");
+
+            bool exists = await _repository.CheckAccGrpNameExistsAsync(model.AccGrpName, companyId, excludeId);
             if (exists)
-            {
                 return (false, "Account/Group Already Created.");
-            }
+
+            return (true, string.Empty);
+        }
+
+        public async Task<(bool Success, string Message)> AddAccGrpMasterAsync(AccGrpMasterDto model, string companyId)
+        {
+            var (valid, validationMsg) = await ValidateAndNormalizeAccountAsync(model, companyId);
+            if (!valid)
+                return (false, validationMsg);
 
             bool success = await _repository.SaveAccGrpMasterAsync(model, "insert", companyId);
-            if (success)
-            {
-                return (true, "Account Group saved successfully.");
-            }
-            return (false, "Failed to save Account Group.");
+            return success
+                ? (true, "Account Group saved successfully.")
+                : (false, "Failed to save Account Group.");
         }
 
         public async Task<(bool Success, string Message)> UpdateAccGrpMasterAsync(AccGrpMasterDto model, string companyId)
         {
-            if (string.IsNullOrWhiteSpace(model.AccGrpName))
-            {
-                return (false, "Account Group Name is required.");
-            }
-
-            bool exists = await _repository.CheckAccGrpNameExistsAsync(model.AccGrpName, companyId, model.AccGrpCode);
-            if (exists)
-            {
-                return (false, "Account/Group Already Created.");
-            }
+            var (valid, validationMsg) = await ValidateAndNormalizeAccountAsync(model, companyId, model.AccGrpCode);
+            if (!valid)
+                return (false, validationMsg);
 
             bool success = await _repository.SaveAccGrpMasterAsync(model, "update", companyId);
-            if (success)
-            {
-                return (true, "Account Group updated successfully.");
-            }
-            return (false, "Failed to update Account Group.");
+            return success
+                ? (true, "Account Group updated successfully.")
+                : (false, "Failed to update Account Group.");
         }
 
         public async Task<(bool Success, string Message)> DeleteAccGrpMasterAsync(int id, string companyId)
