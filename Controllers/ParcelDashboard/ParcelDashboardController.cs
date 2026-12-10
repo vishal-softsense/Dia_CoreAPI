@@ -262,5 +262,65 @@ namespace Dia_CoreAPI.Controllers.ParcelDashboard
                 return StatusCode(500, new { success = false, message = ex.Message });
             }
         }
+
+        [HttpGet("GetTopOverduePurchases")]
+        public async Task<IActionResult> GetTopOverduePurchases(string month = "", string year = "", string tdate = "")
+        {
+            try
+            {
+                var companyId = GetCompanyId();
+                var data = await _service.GetTopOverduePurchasesAsync(month, year, tdate, companyId);
+                return Ok(new { success = true, Data = data });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, new { success = false, message = ex.Message });
+            }
+        }
+
+        [HttpGet("GetAllOverduePurchases")]
+        public async Task<IActionResult> GetAllOverduePurchases(string month = "", string year = "", string tdate = "")
+        {
+            try
+            {
+                var companyId = GetCompanyId();
+                var data = await _service.GetAllOverduePurchasesAsync(month, year, tdate, companyId);
+                return Ok(new { success = true, Data = data });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, new { success = false, message = ex.Message });
+            }
+        }
+
+        [HttpGet("GetTopMemoOutLots")]
+        public async Task<IActionResult> GetTopMemoOutLots(string month = "", string year = "", string tdate = "")
+        {
+            try
+            {
+                var companyId = GetCompanyId();
+                var data = await _service.GetTopMemoOutLotsAsync(month, year, tdate, companyId);
+                return Ok(new { success = true, Data = data });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, new { success = false, message = ex.Message });
+            }
+        }
+
+        [HttpGet("GetAllMemoOutLots")]
+        public async Task<IActionResult> GetAllMemoOutLots(string month = "", string year = "", string tdate = "")
+        {
+            try
+            {
+                var companyId = GetCompanyId();
+                var data = await _service.GetAllMemoOutLotsAsync(month, year, tdate, companyId);
+                return Ok(new { success = true, Data = data });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, new { success = false, message = ex.Message });
+            }
+        }
     }
 }

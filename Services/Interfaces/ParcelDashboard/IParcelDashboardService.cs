@@ -22,5 +22,9 @@ namespace Dia_CoreAPI.Services.Interfaces.ParcelDashboard
         Task<List<ParcelTopCustomerDto>> GetAllOpenMemosAsync(string month, string year, string tdate, string companyId);
         Task<List<ParcelOverDueSaleDetailDto>> GetTopOverdueSalesAsync(string month, string year, string tdate, string companyId);
         Task<List<ParcelOverDueSaleDetailDto>> GetAllOverdueSalesAsync(string month, string year, string tdate, string companyId);
+        Task<List<ParcelOverDueSaleDetailDto>> GetTopOverduePurchasesAsync(string month, string year, string tdate, string companyId);
+        Task<List<ParcelOverDueSaleDetailDto>> GetAllOverduePurchasesAsync(string month, string year, string tdate, string companyId);
+        Task<List<ParcelMemoOutLotDto>> GetTopMemoOutLotsAsync(string month, string year, string tdate, string companyId);
+        Task<List<ParcelMemoOutLotDto>> GetAllMemoOutLotsAsync(string month, string year, string tdate, string companyId);
     }
 }
