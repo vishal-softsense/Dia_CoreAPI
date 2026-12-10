@@ -276,7 +276,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
         {
             var headerParams = new Dictionary<string, object>
             {
-                { "@Where", $" tsp.TrnType = 'CSALE' AND Code = {id}" }
+                { "@Where", $" tsp.TrnType IN ('CSALE', 'PSALE') AND Code = {id}" }
             };
 
             var header = await _sqlDataAccess.SelectDataFromSPSingle<MixSaleHeaderDto>(

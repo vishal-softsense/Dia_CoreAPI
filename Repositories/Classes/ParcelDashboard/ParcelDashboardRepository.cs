@@ -111,5 +111,25 @@ namespace Dia_CoreAPI.Repositories.Classes.ParcelDashboard
         {
             return GetParcelDashboardDataAsync<ParcelOverDueSaleDetailDto>("AllOverduesale", where, companyId);
         }
+
+        public Task<List<ParcelOverDueSaleDetailDto>> GetTopOverduePurchasesAsync(string where, string companyId)
+        {
+            return GetParcelDashboardDataAsync<ParcelOverDueSaleDetailDto>("Top10Overduepur", where, companyId);
+        }
+
+        public Task<List<ParcelOverDueSaleDetailDto>> GetAllOverduePurchasesAsync(string where, string companyId)
+        {
+            return GetParcelDashboardDataAsync<ParcelOverDueSaleDetailDto>("AllOverduepur", where, companyId);
+        }
+
+        public Task<List<ParcelMemoOutLotDto>> GetTopMemoOutLotsAsync(string where, string companyId)
+        {
+            return GetParcelDashboardDataAsync<ParcelMemoOutLotDto>("Top10MemoOutLots", where, companyId);
+        }
+
+        public Task<List<ParcelMemoOutLotDto>> GetAllMemoOutLotsAsync(string where, string companyId)
+        {
+            return GetParcelDashboardDataAsync<ParcelMemoOutLotDto>("AllMemoOutLots", where, companyId);
+        }
     }
 }
