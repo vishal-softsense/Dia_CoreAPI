@@ -1,6 +1,8 @@
-﻿using Dia_CoreAPI.DTOs.Masters;
+using Dia_CoreAPI.DTOs.Masters;
+using Dia_CoreAPI.DTOs.Parcel.Parcel_Reports;
 using Dia_CoreAPI.Models;
 using Dia_CoreAPI.Services.Interfaces.Masters;
+using Dia_CoreAPI.Utilities;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -24,13 +26,17 @@ namespace Dia_CoreAPI.Controllers
 
         [HttpGet("list-sync")]
         public async Task<IActionResult> GetSync(
-            [FromQuery] int companyId)
+            [FromQuery] int companyId = 0)
         {
             try
             {
+                var tokenCompanyIdStr = GetCompanyId();
+                int resolvedCompanyId = int.TryParse(tokenCompanyIdStr, out int tokenCid) && tokenCid > 0
+                    ? tokenCid
+                    : companyId;
 
                 int permission =
-                await _syncSettingService.CheckUserPermissionAsync(GetUserTypeId(), "SyncMaster", "select", GetCompanyId());
+                await _syncSettingService.CheckUserPermissionAsync(GetUserTypeId(), "SyncMaster", "select", tokenCompanyIdStr);
 
 
                 if (permission != 1)
@@ -42,7 +48,7 @@ namespace Dia_CoreAPI.Controllers
                     });
                 }
 
-                var result = await _syncSettingService.GetSyncAsync(companyId);
+                var result = await _syncSettingService.GetSyncAsync(resolvedCompanyId);
 
                 if (!result.Success)
                     return BadRequest(result);
@@ -60,12 +66,21 @@ namespace Dia_CoreAPI.Controllers
         }
 
         [HttpPost("save-sync")]
-        public async Task<IActionResult> SaveSync([FromBody] ProviderSettings model, [FromQuery] int enable)
+        public async Task<IActionResult> SaveSync([FromBody] ProviderSettings model, [FromQuery] int enable = -1)
         {
             try
             {
-                // Permission Check
-                int permission = await _syncSettingService.CheckUserPermissionAsync(GetUserTypeId(), "SyncMaster", "insert", GetCompanyId());
+                // Permission Check (allow insert or edit for upsert)
+                string permAction = model != null && model.code > 0 ? "edit" : "insert";
+                int permission = await _syncSettingService.CheckUserPermissionAsync(GetUserTypeId(), "SyncMaster", permAction, GetCompanyId());
+                if (permission != 1)
+                {
+                    permission = await _syncSettingService.CheckUserPermissionAsync(
+                        GetUserTypeId(),
+                        "SyncMaster",
+                        permAction == "edit" ? "insert" : "edit",
+                        GetCompanyId());
+                }
 
                 if (permission != 1)
                 {
@@ -74,6 +89,11 @@ namespace Dia_CoreAPI.Controllers
                         Success = false,
                         Message = "You are not authorized to perform this task."
                     });
+                }
+
+                if (enable == 0 || enable == 1)
+                {
+                    model.enabled = enable == 1;
                 }
 
                 var result = await _syncSettingService.SaveSyncAsync(
@@ -86,6 +106,44 @@ namespace Dia_CoreAPI.Controllers
                     return BadRequest(result);
 
                 return Ok(result);
+            }
+            catch (Exception ex)
+            {
+                return BadRequest(new ApiResponse
+                {
+                    Success = false,
+                    Message = ex.Message
+                });
+            }
+        }
+
+        [HttpPost("build-where")]
+        public async Task<IActionResult> BuildWhereCondition([FromBody] ParcelStockSearchReportFilterDto? filter)
+        {
+            try
+            {
+                int permission = await _syncSettingService.CheckUserPermissionAsync(
+                    GetUserTypeId(),
+                    "SyncMaster",
+                    "select",
+                    GetCompanyId());
+
+                if (permission != 1)
+                {
+                    return Ok(new ApiResponse
+                    {
+                        Success = false,
+                        Message = "You are not authorized to perform this task."
+                    });
+                }
+
+                string whereCondition = ParcelStockFilterHelper.BuildWhere(filter).Trim();
+                return Ok(new ApiResponse
+                {
+                    Success = true,
+                    Message = "Success",
+                    Data = new { whereCondition }
+                });
             }
             catch (Exception ex)
             {

@@ -1,7 +1,8 @@
-﻿namespace Dia_CoreAPI.DTOs.Masters
+namespace Dia_CoreAPI.DTOs.Masters
 {
     public class ProviderSettings
     {
+        public int code { get; set; }
         public string provider { get; set; }
         public bool enabled { get; set; }
         public string mode { get; set; }
@@ -17,6 +18,7 @@
         public string ftpHost { get; set; }
         public string ftpPort { get; set; }
         public float ftpAmt { get; set; }
+        public string? whereCondition { get; set; }
     }
 
     public class ApiResponse
