@@ -413,6 +413,7 @@ namespace Dia_CoreAPI.DTOs.Parcel.Parcel_Transaction
         public int Qty { get; set; }
         public double Carats { get; set; }
         public double Weight { get; set; }
+        public double? GrossWeight { get; set; }
         public double? TotalDiamondCarat { get; set; }
         public double Rate { get; set; }
         public double PricePerCarat { get; set; }

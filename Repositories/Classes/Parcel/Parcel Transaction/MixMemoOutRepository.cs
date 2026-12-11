@@ -572,12 +572,16 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
 
             foreach (var dr in rows)
             {
+                bool isJewellery = IsJewelleryStockType(dr.StockType);
                 result.Items.Add(new MixMemoOutPrintItemDto
                 {
                     StockNo = dr.LotNo ?? dr.lotno,
                     Description = dr.ItemName,
                     Qty = dr.Pcs,
                     Weight = dr.Carats,
+                    GrossWeight = isJewellery && dr.GrossWeight is > 0 ? dr.GrossWeight : null,
+                    TotalDiamondCarat = isJewellery && dr.TotalDiamondCarat is > 0 ? dr.TotalDiamondCarat : null,
+                    StockType = dr.StockType,
                     PricePerCarat = dr.Rate,
                     Amount = dr.Amount != 0
                         ? dr.Amount
@@ -690,12 +694,20 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                 var amount = StatusDbl(dr, "Amount", "amount");
                 var ret = StatusDbl(dr, "Return", "return");
 
+                var stockType = StatusStr(dr, "StockType", "stockType");
+                bool isJewellery = IsJewelleryStockType(stockType);
+                double gw = isJewellery ? StatusDbl(dr, "GrossWeight", "grossWeight") : 0;
+                double tdc = isJewellery ? StatusDbl(dr, "TotalDiamondCarat", "totalDiamondCarat") : 0;
+
                 result.Items.Add(new MixMemoOutPrintItemDto
                 {
                     StockNo = StatusStr(dr, "Lotno", "LotNo", "lotno", "lotNo"),
                     Description = StatusStr(dr, "ItemName", "itemName", "Description", "description"),
                     Qty = StatusInt(dr, "Pcs", "pcs"),
                     Weight = carats,
+                    GrossWeight = gw > 0 ? gw : null,
+                    TotalDiamondCarat = tdc > 0 ? tdc : null,
+                    StockType = stockType,
                     PricePerCarat = price,
                     Rate = price,
                     Amount = amount,
@@ -1011,6 +1023,9 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
             public string? ItemName { get; set; }
             public int Pcs { get; set; }
             public double Carats { get; set; }
+            public double? GrossWeight { get; set; }
+            public double? TotalDiamondCarat { get; set; }
+            public string? StockType { get; set; }
             public double Rate { get; set; }
             public double MasterCurrencyAmount { get; set; }
             public double StockCurrencyAmount { get; set; }
@@ -1028,6 +1043,12 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
             public string? Back { get; set; }
             public double Amount { get; set; }
         }
+
+        private static bool IsJewelleryStockType(string? stockType) =>
+            !string.IsNullOrWhiteSpace(stockType) &&
+            (string.Equals(stockType.Trim(), "Jewellery", StringComparison.OrdinalIgnoreCase)
+             || string.Equals(stockType.Trim(), "Jewelry", StringComparison.OrdinalIgnoreCase)
+             || string.Equals(stockType.Trim(), "Jew", StringComparison.OrdinalIgnoreCase));
 
         private async Task<(string Currency, string CurrencySymbol, string StockSymbol, string MasterSymbol, bool IsStock)>
             ResolvePrintCurrencyAsync(int curCode, string companyId)

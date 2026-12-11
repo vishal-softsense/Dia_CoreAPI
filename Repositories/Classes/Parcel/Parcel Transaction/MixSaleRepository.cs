@@ -1319,6 +1319,19 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                 if (imgBytes != null && imgBytes.Length > 0)
                     imgPath = $"data:image/jpeg;base64,{Convert.ToBase64String(imgBytes)}";
 
+                string? stockType = GetPrintString(rowDict, "StockType", "SubType", "Category");
+                bool isJewellery =
+                    !string.IsNullOrWhiteSpace(stockType) &&
+                    (string.Equals(stockType.Trim(), "Jewellery", StringComparison.OrdinalIgnoreCase)
+                     || string.Equals(stockType.Trim(), "Jewelry", StringComparison.OrdinalIgnoreCase)
+                     || string.Equals(stockType.Trim(), "Jew", StringComparison.OrdinalIgnoreCase));
+                double? grossWeight = isJewellery && GetPrintNullableDouble(rowDict, "GrossWeight") is > 0
+                    ? GetPrintNullableDouble(rowDict, "GrossWeight")
+                    : null;
+                double? totalDiamondCarat = isJewellery && GetPrintNullableDouble(rowDict, "TotalDiamondCarat") is > 0
+                    ? GetPrintNullableDouble(rowDict, "TotalDiamondCarat")
+                    : null;
+
                 result.Items.Add(new MixSalePrintItemDto
                 {
                     MemoNo = GetPrintString(rowDict, "MemoNo", "ExportNo"),
@@ -1330,13 +1343,14 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                     Qty = pcs,
                     Carats = carats,
                     Weight = carats,
-                    TotalDiamondCarat = GetPrintNullableDouble(rowDict, "TotalDiamondCarat"),
+                    GrossWeight = grossWeight,
+                    TotalDiamondCarat = totalDiamondCarat,
                     Rate = rate,
                     PricePerCarat = rate,
                     MasterCurrencyAmount = masterAmt,
                     StockCurrencyAmount = stockAmt,
                     Amount = amount,
-                    StockType = GetPrintString(rowDict, "StockType", "SubType", "Category"),
+                    StockType = stockType,
                     ImageFullPath = imgBytes,
                     ImagePath = imgPath
                 });
