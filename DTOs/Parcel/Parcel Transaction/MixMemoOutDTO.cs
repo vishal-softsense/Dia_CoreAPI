@@ -229,6 +229,9 @@ namespace Dia_CoreAPI.DTOs.Parcel.Parcel_Transaction
         public string? Description { get; set; }
         public int Qty { get; set; }
         public double Weight { get; set; }
+        public double? GrossWeight { get; set; }
+        public double? TotalDiamondCarat { get; set; }
+        public string? StockType { get; set; }
         public double PricePerCarat { get; set; }
         public double Amount { get; set; }
         public string? ShapeId { get; set; }
