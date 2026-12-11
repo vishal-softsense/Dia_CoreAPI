@@ -84,6 +84,7 @@ namespace Dia_CoreAPI.DTOs.Reports.Payable_Receivables
         public string? SellerPartyMobile { get; set; }
         public string? Rate { get; set; }
         public string? Dollarrate { get; set; }
+        public string? CurrencyRate { get; set; }
         public string? Remarks { get; set; }
         public string? UserName { get; set; }
         public string? ExpPartyName { get; set; }

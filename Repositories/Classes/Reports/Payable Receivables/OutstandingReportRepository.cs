@@ -83,7 +83,9 @@ namespace Dia_CoreAPI.Repositories.Classes.Reports.Payable_Receivables
 
             // Dynamic map (MVC OutstandingReportModel) — ensures SalesPerson and alt column names bind
             var rows = await _db.SelectDataAdoDynamic(sql, companyId);
-            return rows.Select(MapOutstandingRow).ToList();
+            var mapped = rows.Select(MapOutstandingRow).ToList();
+            await PopulateCurrencyRatesAsync(mapped, curCode, sCurCode, mCurCode, mCurRate, dispCurrency, companyId);
+            return mapped;
         }
 
         public async Task<List<OutstandingReportResultDto>> GetOutstandingSummDataAsync(
@@ -104,7 +106,133 @@ namespace Dia_CoreAPI.Repositories.Classes.Reports.Payable_Receivables
                 + "',@CurMasterOperator = '" + curMasterOperator + "'";
 
             var rows = await _db.SelectDataAdoDynamic(sql, companyId);
-            return rows.Select(MapOutstandingRow).ToList();
+            var mapped = rows.Select(MapOutstandingRow).ToList();
+            double defaultRate = mCurRate > 0 ? mCurRate : 1.0;
+            if (mCurCode != sCurCode && long.TryParse(curCode, out long parsedCurCode) && parsedCurCode == mCurCode)
+            {
+                double sCurRate = await GetMCurRateAsync(sCurCode.ToString(CultureInfo.InvariantCulture), companyId);
+                if (sCurRate > 0) defaultRate = sCurRate;
+            }
+            foreach (var item in mapped)
+            {
+                if (string.IsNullOrWhiteSpace(item.CurrencyRate))
+                {
+                    item.CurrencyRate = !string.IsNullOrWhiteSpace(item.Dollarrate)
+                        ? item.Dollarrate
+                        : defaultRate.ToString("0.####", CultureInfo.InvariantCulture);
+                }
+            }
+            return mapped;
+        }
+
+        private async Task PopulateCurrencyRatesAsync(
+            List<OutstandingReportResultDto> items,
+            string curCode,
+            long sCurCode,
+            long mCurCode,
+            double mCurRate,
+            string dispCurrency,
+            string companyId)
+        {
+            if (items.Count == 0) return;
+
+            long effectiveCurCode =
+                long.TryParse(dispCurrency, out long parsedDisp) && parsedDisp > 0
+                    ? parsedDisp
+                    : (long.TryParse(curCode, out long parsedCur) && parsedCur > 0 ? parsedCur : sCurCode);
+
+            double filterCurRate = mCurRate;
+            if (effectiveCurCode > 0 && (!long.TryParse(curCode, out long parsedCurId) || effectiveCurCode != parsedCurId))
+            {
+                filterCurRate = await GetMCurRateAsync(effectiveCurCode.ToString(CultureInfo.InvariantCulture), companyId);
+            }
+
+            double stockFallbackRate = filterCurRate;
+            if (mCurCode != sCurCode && effectiveCurCode == mCurCode)
+            {
+                double sCurRate = await GetMCurRateAsync(sCurCode.ToString(CultureInfo.InvariantCulture), companyId);
+                if (sCurRate > 0) stockFallbackRate = sCurRate;
+            }
+
+            var rateByCode = new Dictionary<long, (long CurCode, double BaseRate, double MasterRate, double StockRate)>();
+            var codes = items.Where(x => x.Code > 0).Select(x => x.Code).Distinct().ToList();
+
+            for (int i = 0; i < codes.Count; i += 1000)
+            {
+                var batch = codes.Skip(i).Take(1000);
+                string inClause = string.Join(",", batch);
+                string rateSql =
+                    $"SELECT Code, ISNULL(CurCode, 0) AS CurCode, ISNULL(BaseRate, 0) AS BaseRate, ISNULL(MasterCurrencyRate, 0) AS MasterCurrencyRate, ISNULL(StockCurrencyRate, 0) AS StockCurrencyRate FROM TabSalePur WHERE Code IN ({inClause})";
+                var rateRows = await _db.SelectDataAdoDynamic(rateSql, companyId);
+                foreach (var r in rateRows)
+                {
+                    long code = GetLong(r, "Code");
+                    if (code <= 0) continue;
+                    rateByCode[code] = (
+                        GetLong(r, "CurCode"),
+                        GetDouble(r, "BaseRate"),
+                        GetDouble(r, "MasterCurrencyRate"),
+                        GetDouble(r, "StockCurrencyRate")
+                    );
+                }
+            }
+
+            foreach (var item in items)
+            {
+                double dollarRate = double.TryParse(item.Dollarrate, NumberStyles.Any, CultureInfo.InvariantCulture, out double dr)
+                    ? dr
+                    : 0.0;
+
+                if (item.Code > 0 && rateByCode.TryGetValue(item.Code, out var invRates))
+                {
+                    double resolved;
+                    if (effectiveCurCode == mCurCode || effectiveCurCode == sCurCode)
+                    {
+                        if (mCurCode != sCurCode)
+                        {
+                            if (invRates.CurCode == mCurCode)
+                            {
+                                resolved = invRates.StockRate > 0
+                                    ? invRates.StockRate
+                                    : (invRates.BaseRate > 0 ? invRates.BaseRate : dollarRate);
+                            }
+                            else if (invRates.CurCode == sCurCode)
+                            {
+                                resolved = invRates.MasterRate > 0
+                                    ? invRates.MasterRate
+                                    : (invRates.BaseRate > 0 ? invRates.BaseRate : dollarRate);
+                            }
+                            else
+                            {
+                                resolved = Math.Abs(invRates.MasterRate - 1.0) > 0.0001 && invRates.MasterRate > 0
+                                    ? invRates.MasterRate
+                                    : (Math.Abs(invRates.StockRate - 1.0) > 0.0001 && invRates.StockRate > 0
+                                        ? invRates.StockRate
+                                        : (invRates.BaseRate > 0 ? invRates.BaseRate : dollarRate));
+                            }
+                        }
+                        else
+                        {
+                            resolved = invRates.BaseRate > 0
+                                ? invRates.BaseRate
+                                : (dollarRate > 0 ? dollarRate : 1.0);
+                        }
+                    }
+                    else
+                    {
+                        resolved = (invRates.CurCode == effectiveCurCode && invRates.BaseRate > 0)
+                            ? invRates.BaseRate
+                            : (filterCurRate > 0 ? filterCurRate : (invRates.BaseRate > 0 ? invRates.BaseRate : dollarRate));
+                    }
+
+                    item.CurrencyRate = resolved.ToString("0.####", CultureInfo.InvariantCulture);
+                }
+                else
+                {
+                    double fallback = dollarRate > 0 ? dollarRate : (stockFallbackRate > 0 ? stockFallbackRate : 1.0);
+                    item.CurrencyRate = fallback.ToString("0.####", CultureInfo.InvariantCulture);
+                }
+            }
         }
 
         public async Task<long> GetCurCodeAsync(string where, string companyId)
@@ -233,6 +361,15 @@ namespace Dia_CoreAPI.Repositories.Classes.Reports.Payable_Receivables
             return float.TryParse(Convert.ToString(raw, CultureInfo.InvariantCulture), NumberStyles.Any, CultureInfo.InvariantCulture, out float n)
                 ? n
                 : 0f;
+        }
+
+        private static double GetDouble(dynamic row, params string[] keys)
+        {
+            var raw = GetRaw(row, keys);
+            if (raw == null) return 0d;
+            return double.TryParse(Convert.ToString(raw, CultureInfo.InvariantCulture), NumberStyles.Any, CultureInfo.InvariantCulture, out double n)
+                ? n
+                : 0d;
         }
 
         private class PermissionCheck
