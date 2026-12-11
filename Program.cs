@@ -522,6 +522,7 @@ builder.Services
                 ValidateIssuer = true,
                 ValidateAudience = true,
                 ValidateLifetime = true,
+                ClockSkew = TimeSpan.Zero,
                 ValidateIssuerSigningKey = true,
 
                 ValidIssuer = builder.Configuration["Jwt:Issuer"],
