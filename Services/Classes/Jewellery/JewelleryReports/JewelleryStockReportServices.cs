@@ -110,6 +110,11 @@ namespace Dia_CoreAPI.Services.Classes.Jewellery.JewelleryReports
             return await _repo.GetStockIdsAsync(searchText, companyId);
         }
 
+        public async Task<IEnumerable<BasicDataDto>> GetLotNosAsync(string searchText, string companyId)
+        {
+            return await _repo.GetLotNosAsync(searchText, companyId);
+        }
+
         public async Task<JewelleryStockEmailSettingsDto> GetEmailSettingsAsync(string companyId)
         {
             return await _repo.GetEmailSettingsAsync(companyId);
