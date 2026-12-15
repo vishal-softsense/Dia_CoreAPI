@@ -1298,7 +1298,9 @@ namespace Dia_CoreAPI.Repositories.Classes.Solitaires.Solitaires_Transaction
                 var b2cRateRes = GetConvertAmount(curCode, B2CRate, mCurBaseRate, mCurOperator, sCurBaseRate, sCurOperator, mCurCode, sCurCode);
                 double B2CRateSCur = b2cRateRes.SCurAmt;
 
-                string LotAlready = await ExecuteCommonDataScalarAsync(conn, trans, "LotExist", " AND LotNo = ''" + im.LotNo + "''");
+                im.LotNo = (im.LotNo ?? string.Empty).Trim();
+                string lotNoSql = im.LotNo.Replace("'", "''");
+                string LotAlready = await ExecuteCommonDataScalarAsync(conn, trans, "LotExist", " AND LotNo = ''" + lotNoSql + "''");
 
                 string ItemSrno = await ExecuteCommonDataScalarAsync(conn, trans, "MaxItemSrNo");
                 int MaxItemSrno = 0;
@@ -1468,7 +1470,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Solitaires.Solitaires_Transaction
                     }
                 }
 
-                string ItemCodeStr = await ExecuteCommonDataScalarAsync(conn, trans, "ItemCode", " AND LotNo = ''" + im.LotNo + "''");
+                string ItemCodeStr = await ExecuteCommonDataScalarAsync(conn, trans, "ItemCode", " AND LotNo = ''" + im.LotNo.Replace("'", "''") + "''");
                 int MaxItemCode = 0;
                 int.TryParse(ItemCodeStr, out MaxItemCode);
 
