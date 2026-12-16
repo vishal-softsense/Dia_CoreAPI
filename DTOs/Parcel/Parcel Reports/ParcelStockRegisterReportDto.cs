@@ -90,6 +90,9 @@ namespace Dia_CoreAPI.DTOs
         public decimal BalanceStock { get; set; }
         public decimal BalancePrice { get; set; }
         public decimal BalanceAmount { get; set; }
+        public int InPcs { get; set; }
+        public int OutPcs { get; set; }
+        public int BalancePcs { get; set; }
 
         /// <summary>MVC Invno — invoice/memo number from SP_StockRegisterReport.</summary>
         public int Invno { get; set; }
@@ -118,6 +121,10 @@ namespace Dia_CoreAPI.DTOs
         public decimal? BalCts { get; set; }
         public decimal? BalRate { get; set; }
         public decimal? BalAmount { get; set; }
+
+        public int? InPcs { get; set; }
+        public int? OutPcs { get; set; }
+        public int? BalPcs { get; set; }
 
         public string invcode { get; set; }
     }

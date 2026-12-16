@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 
 namespace Dia_CoreAPI.DTOs.Parcel.Parcel_Reports
@@ -57,5 +57,6 @@ namespace Dia_CoreAPI.DTOs.Parcel.Parcel_Reports
         public string? SieveId { get; set; }
         public string? Lotno { get; set; }
         public string? StockType { get; set; }
+        public int Pcs { get; set; }
     }
 }

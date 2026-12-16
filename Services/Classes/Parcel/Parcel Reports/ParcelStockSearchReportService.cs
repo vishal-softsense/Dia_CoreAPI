@@ -112,18 +112,18 @@ namespace Dia_CoreAPI.Services.Classes.Parcel.Parcel_Reports
         private string BuildAskingQuery(ParcelStockSearchReportFilterDto filter)
         {
             if (filter.BackPer != 0)
-                return $" Rapa+(Rapa*({filter.BackPer})/100) AS AskingRate,(Rapa+(Rapa*({filter.BackPer})/100)) * Round((CONVERT(decimal(9,3),TotCarats + MemoIn)),3,1) AS AskingAmount,{filter.BackPer} As AskingBack ";
+                return $" Rapa+(Rapa*({filter.BackPer})/100) AS AskingRate,(Rapa+(Rapa*({filter.BackPer})/100)) * Round((CONVERT(decimal(9,3),TotCarats)),3,1) AS AskingAmount,{filter.BackPer} As AskingBack ";
 
             if (filter.BackPlusMinus != 0)
-                return $" Rapa+(Rapa*(ViewStockReport.Back+{filter.BackPlusMinus})/100) AS AskingRate,(Rapa+(Rapa*(ViewStockReport.Back+{filter.BackPlusMinus})/100)) * Round((CONVERT(decimal(9,3),TotCarats + MemoIn)),3,1) AS AskingAmount,ViewStockReport.Back+{filter.BackPlusMinus} As AskingBack ";
+                return $" Rapa+(Rapa*(ViewStockReport.Back+{filter.BackPlusMinus})/100) AS AskingRate,(Rapa+(Rapa*(ViewStockReport.Back+{filter.BackPlusMinus})/100)) * Round((CONVERT(decimal(9,3),TotCarats)),3,1) AS AskingAmount,ViewStockReport.Back+{filter.BackPlusMinus} As AskingBack ";
 
             if (filter.RatePer != 0)
-                return $" (ROUND(((Rate+(Rate*({filter.RatePer})/100))/10)+.49,0))*10 AS AskingRate,(ROUND(((Rate+(Rate*({filter.RatePer})/100))/10)+.49,0))*10 * Round((CONVERT(decimal(9,3),TotCarats + MemoIn)),3,1) AS AskingAmount,CASE WHEN Rapa = 0 OR Rapa IS NULL THEN 0 ELSE (ROUND(((Rate+(Rate*({filter.RatePer})/100))/10)+.49,0))*10 * 100 / Rapa - 100 END AS AskingBack ";
+                return $" (ROUND(((Rate+(Rate*({filter.RatePer})/100))/10)+.49,0))*10 AS AskingRate,(ROUND(((Rate+(Rate*({filter.RatePer})/100))/10)+.49,0))*10 * Round((CONVERT(decimal(9,3),TotCarats)),3,1) AS AskingAmount,CASE WHEN Rapa = 0 OR Rapa IS NULL THEN 0 ELSE (ROUND(((Rate+(Rate*({filter.RatePer})/100))/10)+.49,0))*10 * 100 / Rapa - 100 END AS AskingBack ";
 
             if (filter.RatePlusMinus != 0)
-                return $" Rate+{filter.RatePlusMinus} AS AskingRate,((Rate+{filter.RatePlusMinus}) * Round((CONVERT(decimal(9,3),TotCarats + MemoIn)),3,1)) AS AskingAmount,CASE WHEN Rapa = 0 OR Rapa IS NULL THEN 0 ELSE ((((Rate+{filter.RatePlusMinus})*100)/Rapa)-100) END As AskingBack ";
+                return $" Rate+{filter.RatePlusMinus} AS AskingRate,((Rate+{filter.RatePlusMinus}) * Round((CONVERT(decimal(9,3),TotCarats)),3,1)) AS AskingAmount,CASE WHEN Rapa = 0 OR Rapa IS NULL THEN 0 ELSE ((((Rate+{filter.RatePlusMinus})*100)/Rapa)-100) END As AskingBack ";
 
-            return " Rate AS AskingRate,Back As AskingBack,Round((CONVERT(decimal(18,2),Round((CONVERT(decimal(18,3),TotCarats + MemoIn)),3,1) * ISNULL(Rate,0))),2,1) AS AskingAmount ";
+            return " Rate AS AskingRate,Back As AskingBack,Round((CONVERT(decimal(18,2),Round((CONVERT(decimal(18,3),TotCarats)),3,1) * ISNULL(Rate,0))),2,1) AS AskingAmount ";
         }
 
         #endregion

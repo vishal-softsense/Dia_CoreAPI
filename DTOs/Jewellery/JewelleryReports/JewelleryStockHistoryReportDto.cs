@@ -46,5 +46,9 @@ namespace Dia_CoreAPI.DTOs.Jewellery.JewelleryReports
         public decimal BalanceStock { get; set; }
         public decimal BalancePrice { get; set; }
         public decimal BalanceAmount { get; set; }
+
+        public int InPcs { get; set; }
+        public int OutPcs { get; set; }
+        public int BalancePcs { get; set; }
     }
 }

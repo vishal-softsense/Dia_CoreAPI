@@ -19,6 +19,7 @@ namespace Dia_CoreAPI.DTOs.Parcel.Parcel_Transaction
         public string? Category { get; set; }
         public float Carats { get; set; }
         public float Weight { get; set; }
+        public int TotPcs { get; set; }
         public float Amount { get; set; }
         public string? Symbol { get; set; }
         public float MasterCurrencyAmount { get; set; }

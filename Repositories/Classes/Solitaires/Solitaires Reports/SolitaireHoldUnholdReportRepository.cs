@@ -162,24 +162,24 @@ namespace Dia_CoreAPI.Repositories.Classes.Solitaires.Solitaires_Reports
 
             if (backPer != 0)
             {
-                askingQry = " Rapa+(Rapa*(" + backPer + ")/100) AS AskingRate,(Rapa+(Rapa*(" + backPer + ")/100)) * Round((CONVERT(decimal(9,3),TotCarats + MemoIn )),3,1) AS AskingAmount," + backPer + " As AskingBack ";
+                askingQry = " Rapa+(Rapa*(" + backPer + ")/100) AS AskingRate,(Rapa+(Rapa*(" + backPer + ")/100)) * Round((CONVERT(decimal(9,3),TotCarats)),3,1) AS AskingAmount," + backPer + " As AskingBack ";
             }
             else if (backPlusMinus != 0)
             {
-                askingQry = " Rapa+(Rapa*(ViewStockReport.back+" + backPlusMinus + ")/100) AS AskingRate,(Rapa+(Rapa*(ViewStockReport.back+" + backPlusMinus + ")/100)) * Round((CONVERT(decimal(9,3),TotCarats + MemoIn )),3,1) AS AskingAmount,ViewStockReport.Back+" + backPlusMinus + " As AskingBack ";
+                askingQry = " Rapa+(Rapa*(ViewStockReport.back+" + backPlusMinus + ")/100) AS AskingRate,(Rapa+(Rapa*(ViewStockReport.back+" + backPlusMinus + ")/100)) * Round((CONVERT(decimal(9,3),TotCarats)),3,1) AS AskingAmount,ViewStockReport.Back+" + backPlusMinus + " As AskingBack ";
             }
             else if (ratePer != 0)
             {
-                askingQry = " (ROUND(((Rate+(Rate*(" + ratePer + ")/100))/10)+.49,0))*10 AS AskingRate,(ROUND(((Rate+(Rate*(" + ratePer + ")/100))/10)+.49,0))*10 * Round((CONVERT(decimal(9,3),TotCarats + MemoIn )),3,1) AS AskingAmount,CASE WHEN Rapa = 0 OR Rapa IS NULL THEN 0 ELSE (ROUND(((Rate+(Rate*(" + ratePer + ")/100))/10)+.49,0))*10 * 100 / Rapa - 100 END AS AskingBack ";
+                askingQry = " (ROUND(((Rate+(Rate*(" + ratePer + ")/100))/10)+.49,0))*10 AS AskingRate,(ROUND(((Rate+(Rate*(" + ratePer + ")/100))/10)+.49,0))*10 * Round((CONVERT(decimal(9,3),TotCarats)),3,1) AS AskingAmount,CASE WHEN Rapa = 0 OR Rapa IS NULL THEN 0 ELSE (ROUND(((Rate+(Rate*(" + ratePer + ")/100))/10)+.49,0))*10 * 100 / Rapa - 100 END AS AskingBack ";
             }
             else if (ratePlusMinus != 0)
             {
-                askingQry = " Rate+" + ratePlusMinus + " AS AskingRate, ((rate+" + ratePlusMinus + ") * Round((CONVERT(decimal(9,3),TotCarats + MemoIn )),3,1)) AS AskingAmount,CASE WHEN Rapa = 0 OR Rapa IS NULL THEN 0 ELSE ((((Rate+" + ratePlusMinus + " )*100) / Rapa) - 100) END As AskingBack ";
+                askingQry = " Rate+" + ratePlusMinus + " AS AskingRate, ((rate+" + ratePlusMinus + ") * Round((CONVERT(decimal(9,3),TotCarats)),3,1)) AS AskingAmount,CASE WHEN Rapa = 0 OR Rapa IS NULL THEN 0 ELSE ((((Rate+" + ratePlusMinus + " )*100) / Rapa) - 100) END As AskingBack ";
             }
             else
             {
                 // MVC default AskingQry
-                askingQry = " Rate AS AskingRate,Back As AskingBack,Round((CONVERT(decimal(18, 2), Round((CONVERT(decimal(18, 3), TotCarats + MemoIn)), 3, 1) * ISNULL(Rate, 0))), 2, 1) AS AskingAmount ";
+                askingQry = " Rate AS AskingRate,Back As AskingBack,Round((CONVERT(decimal(18, 2), Round((CONVERT(decimal(18, 3), TotCarats)), 3, 1) * ISNULL(Rate, 0))), 2, 1) AS AskingAmount ";
             }
 
             if (!string.IsNullOrEmpty(filter.LotNo))

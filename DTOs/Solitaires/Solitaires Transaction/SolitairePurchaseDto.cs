@@ -323,6 +323,9 @@ namespace Dia_CoreAPI.DTOs.Solitaires.Solitaires_Transaction
         public string? itemname { get; set; }
         public double MemoTransCode { get; set; }
         public float CurCode { get; set; }
+        public long PartyCode { get; set; }
+        public string? Party { get; set; }
+        public int Pcs { get; set; }
     }
 
     public class SolitairePurchaseDeleteRequest

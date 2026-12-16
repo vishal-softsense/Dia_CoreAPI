@@ -879,9 +879,11 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
         private static string BuildMixMemoOtherCurSql(string strWhere, float sBaseRate, string sCurOperatorToCon)
         {
             if (sBaseRate <= 0) sBaseRate = 1;
-            return " SELECT  ItemName,LotNo,CASE WHEN ProductType = 'Shipping' THEN 'Shipping' ELSE 'Diamond' END AS StockType,Pcs,BalanceCarats3Dec ,Rate" + sCurOperatorToCon + sBaseRate +
-                " Rate,CASE WHEN ProductType = 'Shipping' THEN 0 ELSE OnHandCarats3Dec END AS Weight,0 MRP, 0 Back,format(Rate*BalanceCarats3Dec " + sCurOperatorToCon +
-                sBaseRate + " ,'0.00') as Amount,ShapeId,ColorId,ClarityId,SizeId,CertId FROM ViewItemClosingStockDateWise(GETDATE()) WHERE 1=1 " + strWhere;
+            string pcsExpr = Dia_CoreAPI.Utilities.LotOnHandPcsHelper.OnHandPcsExpr("v");
+            return " SELECT v.ItemName,v.LotNo,CASE WHEN v.ProductType = 'Shipping' THEN 'Shipping' ELSE 'Diamond' END AS StockType," +
+                pcsExpr + " AS Pcs,v.BalanceCarats3Dec,v.Rate" + sCurOperatorToCon + sBaseRate +
+                " Rate,CASE WHEN v.ProductType = 'Shipping' THEN 0 ELSE v.OnHandCarats3Dec END AS Weight,0 MRP, 0 Back,format(v.Rate*v.BalanceCarats3Dec " + sCurOperatorToCon +
+                sBaseRate + " ,'0.00') as Amount,v.ShapeId,v.ColorId,v.ClarityId,v.SizeId,v.CertId FROM ViewItemClosingStockDateWise(GETDATE()) v WHERE 1=1 " + strWhere;
         }
 
         private static List<BasicDataDto> MapBasic(IEnumerable<StockBasic> source) =>

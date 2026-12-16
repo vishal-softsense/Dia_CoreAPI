@@ -267,6 +267,9 @@ namespace Dia_CoreAPI.DTOs.Solitaires.Solitaires_Transaction
         public string? ShipVia { get; set; }
         public string? Tracking { get; set; }
         public string? SalesPerson { get; set; }
+        public long PartyCode { get; set; }
+        public string? Party { get; set; }
+        public int Pcs { get; set; }
     }
 
     public class SolitaireSalePrintItemDto

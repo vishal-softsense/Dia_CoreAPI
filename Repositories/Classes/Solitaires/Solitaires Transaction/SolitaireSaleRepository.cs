@@ -1052,9 +1052,10 @@ namespace Dia_CoreAPI.Repositories.Classes.Solitaires.Solitaires_Transaction
         private static string BuildSaleMemoOtherCurSql(string strWhere, float sBaseRate, string sCurOperatorToCon)
         {
             if (sBaseRate <= 0) sBaseRate = 1;
-            return " SELECT  ItemName,LotNo,BalanceCarats3Dec ,Rate" + sCurOperatorToCon + sBaseRate +
-                " Rate,OnHandCarats3Dec Weight,0 MRP, 0 Back,format(Rate*BalanceCarats3Dec " + sCurOperatorToCon +
-                sBaseRate + " ,'0.00') as Amount FROM ViewItemClosingStockDateWise(GETDATE()) WHERE 1=1 " + strWhere;
+            string pcsExpr = Dia_CoreAPI.Utilities.LotOnHandPcsHelper.OnHandPcsExpr("v");
+            return " SELECT v.ItemName,v.LotNo,v.BalanceCarats3Dec," + pcsExpr + " AS Pcs,v.Rate" + sCurOperatorToCon + sBaseRate +
+                " Rate,v.OnHandCarats3Dec Weight,0 MRP, 0 Back,format(v.Rate*v.BalanceCarats3Dec " + sCurOperatorToCon +
+                sBaseRate + " ,'0.00') as Amount FROM ViewItemClosingStockDateWise(GETDATE()) v WHERE 1=1 " + strWhere;
         }
 
         private static List<BasicDataDto> MapBasic(IEnumerable<StockBasic> source) =>

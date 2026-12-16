@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -99,7 +99,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Solitaires.Solitaires_Reports
                 if (!string.IsNullOrWhiteSpace(filter.FromDate) && !string.IsNullOrWhiteSpace(filter.ToDate))
                     strWhere += " AND Trndate BETWEEN ''" + filter.FromDate + "'' And ''" + filter.ToDate + "''";
 
-                List<string> stkIn = new List<string> { "OpStk" };
+                List<string> stkIn = new List<string>();
                 List<string> stkOut = new List<string>();
 
                 var selectedTypes = filter.SelectedTypes ?? new List<string>();
@@ -113,29 +113,29 @@ namespace Dia_CoreAPI.Repositories.Classes.Solitaires.Solitaires_Reports
                         case "ALL":
                             stkIn.AddRange(new[]
                             {
-                                "OpStk","PUR", "SaleRtn",
-                                "MemoIn", "MemoRtn","StkTrn","PartyHold"
+                                "OpStk", "PUR", "Pur", "PPUR", "CPUR", "SaleRtn", "PSaleRtn", "CSaleRtn",
+                                "MemoIn", "PMemoIn", "CMemoIn", "MemoRtn", "MemoOutRtn", "MemoRtnP", "MixMemoRtnP", "StkTrn", "PartyHoldRtn"
                             });
 
                             stkOut.AddRange(new[]
                             {
-                                "SALE", "PurRtn",
-                                "MemoOut", "MemoInRtn","StkTrn","PartyHold"
+                                "SALE", "PSALE", "CSALE", "PurRtn", "PPurRtn", "CPurrtn", "CPurRtn",
+                                "MemoOut", "PMemoOut", "CMemoOut", "MemoInRtn", "MemoInRtnP", "MixMemoInRtn", "StkTrn", "PartyHold"
                             });
 
                             goto Done;
 
-                        case "PUR": stkIn.Add("PUR"); break;
-                        case "PURRTN": stkOut.Add("PurRtn"); break;
-                        case "SALE": stkOut.Add("SALE"); break;
-                        case "SALERTN": stkIn.Add("SaleRtn"); break;
-                        case "MEMOIN": stkIn.Add("MemoIn"); break;
-                        case "MEMOINRTN": stkOut.Add("MemoInRtn"); break;
-                        case "MEMOOUT": stkOut.Add("MemoOut"); break;
-                        case "MEMOOUTRTN": stkIn.Add("MemoRtn"); break;
-                        case "STKTRN": stkIn.Add("StkTrn"); break;
-                        case "PARTYHOLD": stkIn.Add("PartyHold"); break;
-                        case "PARTYHOLDRTN": stkIn.Add("PartyHold"); break;
+                        case "PUR": stkIn.AddRange(new[] { "OpStk", "PUR", "Pur", "PPUR", "CPUR" }); break;
+                        case "PURRTN": stkIn.Add("OpStk"); stkOut.AddRange(new[] { "PurRtn", "PPurRtn", "CPurrtn", "CPurRtn" }); break;
+                        case "SALE": stkIn.Add("OpStk"); stkOut.AddRange(new[] { "SALE", "PSALE", "CSALE" }); break;
+                        case "SALERTN": stkIn.AddRange(new[] { "OpStk", "SaleRtn", "PSaleRtn", "CSaleRtn" }); break;
+                        case "MEMOIN": stkIn.AddRange(new[] { "MemoIn", "PMemoIn", "CMemoIn" }); break;
+                        case "MEMOINRTN": stkOut.AddRange(new[] { "MemoInRtn", "MemoInRtnP", "MixMemoInRtn" }); break;
+                        case "MEMOOUT": stkOut.AddRange(new[] { "MemoOut", "PMemoOut", "CMemoOut" }); break;
+                        case "MEMOOUTRTN": stkIn.AddRange(new[] { "MemoRtn", "MemoOutRtn", "MemoRtnP", "MixMemoRtnP" }); break;
+                        case "STKTRN": stkIn.AddRange(new[] { "OpStk", "StkTrn" }); stkOut.Add("StkTrn"); break;
+                        case "PARTYHOLD": stkIn.Add("OpStk"); stkOut.Add("PartyHold"); break;
+                        case "PARTYHOLDRTN": stkIn.AddRange(new[] { "OpStk", "PartyHoldRtn" }); break;
                     }
                 }
 

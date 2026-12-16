@@ -133,23 +133,23 @@ namespace Dia_CoreAPI.Repositories.Classes.Solitaires.Solitaires_Reports
 
             if (backPer != 0)
             {
-                askingQry = " Rapa+(Rapa*(" + backPer + ")/100) AS AskingRate,(Rapa+(Rapa*(" + backPer + ")/100)) * Round((CONVERT(decimal(9,3),TotCarats + MemoIn )),3,1) AS AskingAmount," + backPer + " As AskingBack ";
+                askingQry = " Rapa+(Rapa*(" + backPer + ")/100) AS AskingRate,(Rapa+(Rapa*(" + backPer + ")/100)) * Round((CONVERT(decimal(9,3),TotCarats)),3,1) AS AskingAmount," + backPer + " As AskingBack ";
             }
             else if (backPlusMinus != 0)
             {
-                askingQry = " Rapa+(Rapa*(ViewStockReport.back+" + backPlusMinus + ")/100) AS AskingRate,(Rapa+(Rapa*(ViewStockReport.back+" + backPlusMinus + ")/100)) * Round((CONVERT(decimal(9,3),TotCarats + MemoIn )),3,1) AS AskingAmount,ViewStockReport.Back+" + backPlusMinus + " As AskingBack ";
+                askingQry = " Rapa+(Rapa*(ViewStockReport.back+" + backPlusMinus + ")/100) AS AskingRate,(Rapa+(Rapa*(ViewStockReport.back+" + backPlusMinus + ")/100)) * Round((CONVERT(decimal(9,3),TotCarats)),3,1) AS AskingAmount,ViewStockReport.Back+" + backPlusMinus + " As AskingBack ";
             }
             else if (ratePer != 0)
             {
-                askingQry = " (ROUND(((Rate+(Rate*(" + ratePer + ")/100))/10)+.49,0))*10 AS AskingRate,(ROUND(((Rate+(Rate*(" + ratePer + ")/100))/10)+.49,0))*10 * Round((CONVERT(decimal(9,3),TotCarats + MemoIn )),3,1) AS AskingAmount,CASE WHEN Rapa = 0 OR Rapa IS NULL THEN 0 ELSE (ROUND(((Rate+(Rate*(" + ratePer + ")/100))/10)+.49,0))*10 * 100 / Rapa - 100 END AS AskingBack ";
+                askingQry = " (ROUND(((Rate+(Rate*(" + ratePer + ")/100))/10)+.49,0))*10 AS AskingRate,(ROUND(((Rate+(Rate*(" + ratePer + ")/100))/10)+.49,0))*10 * Round((CONVERT(decimal(9,3),TotCarats)),3,1) AS AskingAmount,CASE WHEN Rapa = 0 OR Rapa IS NULL THEN 0 ELSE (ROUND(((Rate+(Rate*(" + ratePer + ")/100))/10)+.49,0))*10 * 100 / Rapa - 100 END AS AskingBack ";
             }
             else if (ratePlusMinus != 0)
             {
-                askingQry = " Rate+" + ratePlusMinus + " AS AskingRate, ((rate+" + ratePlusMinus + ") * Round((CONVERT(decimal(9,3),TotCarats + MemoIn )),3,1)) AS AskingAmount,CASE WHEN Rapa = 0 OR Rapa IS NULL THEN 0 ELSE ((((Rate+" + ratePlusMinus + " )*100) / Rapa) - 100) END As AskingBack ";
+                askingQry = " Rate+" + ratePlusMinus + " AS AskingRate, ((rate+" + ratePlusMinus + ") * Round((CONVERT(decimal(9,3),TotCarats)),3,1)) AS AskingAmount,CASE WHEN Rapa = 0 OR Rapa IS NULL THEN 0 ELSE ((((Rate+" + ratePlusMinus + " )*100) / Rapa) - 100) END As AskingBack ";
             }
             else
             {
-                askingQry = " Rate AS AskingRate,Back As AskingBack,Round((CONVERT(decimal(18, 2), Round((CONVERT(decimal(18, 2), TotCarats + MemoIn)), 3, 1) * ISNULL(Rate, 0))), 2, 1) AS AskingAmount ";
+                askingQry = " Rate AS AskingRate,Back As AskingBack,Round((CONVERT(decimal(18, 2), Round((CONVERT(decimal(18, 3), TotCarats)), 3, 1) * ISNULL(Rate, 0))), 2, 1) AS AskingAmount ";
             }
 
             AddInClause(ref where, "ShapeGroupId", filter.ShapeGroup);
@@ -191,7 +191,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Solitaires.Solitaires_Reports
 
             if (filter.CtsFrm != 0 && filter.CtsTo != 0)
             {
-                where += " And Round((CONVERT(decimal(9,3),TotCarats + MemoIn )),3,1) between " + filter.CtsFrm + " And " + filter.CtsTo + "";
+                where += " And Round((CONVERT(decimal(9,3),TotCarats)),3,1) between " + filter.CtsFrm + " And " + filter.CtsTo + "";
             }
             if (filter.BackFrm != 0 && filter.BackTo != 0)
             {
@@ -763,7 +763,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Solitaires.Solitaires_Reports
 
         private static (string stkInStr, string stkOutStr) BuildStockSearchHistoryTrnTypes(List<string>? selectedTypes)
         {
-            var stkIn = new List<string> { "OpStk" };
+            var stkIn = new List<string>();
             var stkOut = new List<string>();
 
             if (selectedTypes == null || selectedTypes.Count == 0)
@@ -777,33 +777,33 @@ namespace Dia_CoreAPI.Repositories.Classes.Solitaires.Solitaires_Reports
                         stkIn.AddRange(new[]
                         {
                             "OpStk", "PPUR", "CPUR", "PSaleRtn", "CSaleRtn",
-                            "PMemoIn", "CMemoIn", "MemoRtnP", "StkTrn", "MixMemoRtnP"
+                            "PMemoIn", "CMemoIn", "MemoRtnP", "StkTrn", "MixMemoRtnP", "PartyHoldRtn"
                         });
                         stkOut.AddRange(new[]
                         {
                             "PSALE", "CSALE", "PPurRtn", "CPurrtn",
-                            "PMemoOut", "CMemoOut", "MemoInRtnP", "StkTrn", "MixMemoInRtn"
+                            "PMemoOut", "CMemoOut", "MemoInRtnP", "StkTrn", "MixMemoInRtn", "PartyHold"
                         });
                         break;
 
-                    case "PUR": stkIn.Add("PPUR"); break;
-                    case "PURRTN": stkOut.Add("PPurRtn"); break;
-                    case "SALE": stkOut.Add("PSALE"); break;
-                    case "SALERTN": stkIn.Add("PSaleRtn"); break;
+                    case "PUR": stkIn.AddRange(new[] { "OpStk", "PPUR" }); break;
+                    case "PURRTN": stkIn.Add("OpStk"); stkOut.Add("PPurRtn"); break;
+                    case "SALE": stkIn.Add("OpStk"); stkOut.Add("PSALE"); break;
+                    case "SALERTN": stkIn.AddRange(new[] { "OpStk", "PSaleRtn" }); break;
                     case "MEMOIN": stkIn.Add("PMemoIn"); break;
                     case "MEMOINRTN": stkOut.Add("MemoInRtnP"); break;
                     case "MEMOOUT": stkOut.Add("PMemoOut"); break;
                     case "MEMOOUTRTN": stkIn.Add("MemoRtnP"); break;
-                    case "GPUR": stkIn.Add("CPUR"); break;
-                    case "GPURRTN": stkOut.Add("CPurrtn"); break;
-                    case "GSALE": stkOut.Add("CSALE"); break;
-                    case "GSALERTN": stkIn.Add("CSaleRtn"); break;
+                    case "GPUR": stkIn.AddRange(new[] { "OpStk", "CPUR" }); break;
+                    case "GPURRTN": stkIn.Add("OpStk"); stkOut.Add("CPurrtn"); break;
+                    case "GSALE": stkIn.Add("OpStk"); stkOut.Add("CSALE"); break;
+                    case "GSALERTN": stkIn.AddRange(new[] { "OpStk", "CSaleRtn" }); break;
                     case "GMEMOIN": stkIn.Add("CMemoIn"); break;
                     case "GMEMOOUT": stkOut.Add("CMemoOut"); break;
                     case "GMEMOINRTN": stkOut.Add("MixMemoInRtn"); break;
                     case "GMEMOOUTRTN": stkIn.Add("MixMemoRtnP"); break;
                     case "STKTRN":
-                        stkIn.Add("StkTrn");
+                        stkIn.AddRange(new[] { "OpStk", "StkTrn" });
                         stkOut.Add("StkTrn");
                         break;
                 }

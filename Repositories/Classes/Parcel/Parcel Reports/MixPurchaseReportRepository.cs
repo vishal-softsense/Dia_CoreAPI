@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -109,7 +109,8 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Reports
                 Less3 = GetDecimal(row, "Less3", "less3"),
                 MasterCurrencyAmount = GetDecimal(row, "MasterCurrencyAmount", "masterCurrencyAmount"),
                 StockCurrencyAmount = GetDecimal(row, "StockCurrencyAmount", "stockCurrencyAmount"),
-                StockType = GetString(row, "StockType", "stockType")
+                StockType = GetString(row, "StockType", "stockType"),
+                Pcs = GetInt(row, "Pcs", "pcs")
             };
         }
 
@@ -134,6 +135,13 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Reports
         {
             var v = GetRawValue(row, keys);
             return v?.ToString();
+        }
+
+        private static int GetInt(dynamic row, params string[] keys)
+        {
+            var v = GetRawValue(row, keys);
+            if (v == null) return 0;
+            return decimal.TryParse(Convert.ToString(v, CultureInfo.InvariantCulture), NumberStyles.Any, CultureInfo.InvariantCulture, out decimal n) ? (int)Math.Round(n) : 0;
         }
 
         private static decimal? GetDecimal(dynamic row, params string[] keys)

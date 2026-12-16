@@ -212,6 +212,9 @@ namespace Dia_CoreAPI.Repositories
                 BalanceStock = GetDecimal("BalanceStock", "BalCts"),
                 BalancePrice = GetDecimal("BalancePrice", "BalRate"),
                 BalanceAmount = GetDecimal("BalanceAmount", "BalAmount"),
+                InPcs = GetInt("InPcs"),
+                OutPcs = GetInt("OutPcs"),
+                BalancePcs = GetInt("BalancePcs", "BalPcs"),
                 Invno = GetInt("Invno", "InvNo", "invno")
             };
         }

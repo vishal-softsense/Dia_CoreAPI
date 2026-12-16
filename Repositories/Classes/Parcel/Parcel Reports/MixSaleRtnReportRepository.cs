@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -111,7 +111,8 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Reports
                 SymId = GetString(row, "SymId", "symId"),
                 SizeId = GetString(row, "SizeId", "sizeId"),
                 SieveId = GetString(row, "SieveId", "sieveId", "sieveid"),
-                SalesPerson = GetString(row, "SalesPerson", "salesPerson")
+                SalesPerson = GetString(row, "SalesPerson", "salesPerson"),
+                Pcs = GetInt(row, "Pcs", "pcs")
             };
         }
 
@@ -136,6 +137,13 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Reports
         {
             var v = GetRawValue(row, keys);
             return v?.ToString();
+        }
+
+        private static int GetInt(dynamic row, params string[] keys)
+        {
+            var v = GetRawValue(row, keys);
+            if (v == null) return 0;
+            return decimal.TryParse(Convert.ToString(v, CultureInfo.InvariantCulture), NumberStyles.Any, CultureInfo.InvariantCulture, out decimal n) ? (int)Math.Round(n) : 0;
         }
 
         private static long GetLong(dynamic row, params string[] keys)

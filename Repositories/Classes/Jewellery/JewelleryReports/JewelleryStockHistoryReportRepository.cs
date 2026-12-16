@@ -157,6 +157,13 @@ namespace Dia_CoreAPI.Repositories.Classes.Jewellery.JewelleryReports
                 return 0;
             }
 
+            var stockIn = GetDecimal("StockIn", "InCts");
+            var stockOut = GetDecimal("StockOut", "OutCts");
+            var balanceStock = GetDecimal("BalanceStock", "BalCts");
+            bool hasInPcs = dict.Keys.Any(k => string.Equals(k, "InPcs", StringComparison.OrdinalIgnoreCase));
+            bool hasOutPcs = dict.Keys.Any(k => string.Equals(k, "OutPcs", StringComparison.OrdinalIgnoreCase));
+            bool hasBalPcs = dict.Keys.Any(k => string.Equals(k, "BalancePcs", StringComparison.OrdinalIgnoreCase) || string.Equals(k, "BalPcs", StringComparison.OrdinalIgnoreCase));
+
             return new JewelleryStockHistoryReportDatatableDto
             {
                 trncode = GetLong("trncode", "TrnCode"),
@@ -166,16 +173,19 @@ namespace Dia_CoreAPI.Repositories.Classes.Jewellery.JewelleryReports
                 TrnDate = GetString("TrnDate", "trndate"),
                 TrnType = GetString("TrnType", "trntype"),
                 Particulars = GetString("Particulars", "Particular", "PartyName", "AccName", "Perticulors"),
-                StockIn = GetDecimal("StockIn", "InCts"),
+                StockIn = stockIn,
                 StockInPrice = GetDecimal("StockInPrice", "InRate"),
                 StockInAmount = GetDecimal("StockInAmount", "InAmount"),
-                StockOut = GetDecimal("StockOut", "OutCts"),
+                StockOut = stockOut,
                 StockOutPrice = GetDecimal("StockOutPrice", "OutRate"),
                 StockOutAmount = GetDecimal("StockOutAmount", "OutAmount"),
                 COGS = GetDecimal("COGS"),
-                BalanceStock = GetDecimal("BalanceStock", "BalCts"),
+                BalanceStock = balanceStock,
                 BalancePrice = GetDecimal("BalancePrice", "BalRate"),
-                BalanceAmount = GetDecimal("BalanceAmount", "BalAmount")
+                BalanceAmount = GetDecimal("BalanceAmount", "BalAmount"),
+                InPcs = hasInPcs ? GetInt("InPcs") : Convert.ToInt32(Math.Round(stockIn)),
+                OutPcs = hasOutPcs ? GetInt("OutPcs") : Convert.ToInt32(Math.Round(stockOut)),
+                BalancePcs = hasBalPcs ? GetInt("BalancePcs", "BalPcs") : Convert.ToInt32(Math.Round(balanceStock))
             };
         }
     }

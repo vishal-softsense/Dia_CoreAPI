@@ -18,6 +18,7 @@ namespace Dia_CoreAPI.DTOs.Parcel.Parcel_Transaction
         public string? Subtype { get; set; }
         public string? Category { get; set; }
         public float Carats { get; set; }
+        public int TotPcs { get; set; }
         public float Amount { get; set; }
         public string? Symbol { get; set; }
         public float MasterCurrencyAmount { get; set; }
@@ -323,6 +324,7 @@ namespace Dia_CoreAPI.DTOs.Parcel.Parcel_Transaction
         public string? MemoNo { get; set; }
         public string? Lotno { get; set; }
         public double carats { get; set; }
+        public int Pcs { get; set; }
         public double Purchase { get; set; }
         public double Sale { get; set; }
         public double RtnCts { get; set; }
@@ -339,6 +341,8 @@ namespace Dia_CoreAPI.DTOs.Parcel.Parcel_Transaction
         public double MemoTransCode { get; set; }
         public float CurCode { get; set; }
         public string? StockType { get; set; }
+        public long PartyCode { get; set; }
+        public string? Party { get; set; }
         public int Code { get; set; }
         public bool Chk { get; set; }
     }

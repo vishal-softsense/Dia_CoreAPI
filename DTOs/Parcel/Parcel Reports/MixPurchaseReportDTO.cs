@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 
 namespace Dia_CoreAPI.DTOs
@@ -57,5 +57,6 @@ namespace Dia_CoreAPI.DTOs
         public string? ColorId { get; set; }
         public string? ClarityId { get; set; }
         public string? SieveId { get; set; }
+        public int Pcs { get; set; }
     }
 }

@@ -118,23 +118,23 @@ namespace Dia_CoreAPI.Repositories.Classes.ParcelDashboard
 
             if (BackPer != 0)
             {
-                AskingQry = " Rapa+(Rapa*(" + BackPer + ")/100) AS AskingRate,(Rapa+(Rapa*(" + BackPer + ")/100)) * Round((CONVERT(decimal(9,3),TotCarats + MemoIn )),3,1) AS AskingAmount," + BackPer + " As AskingBack ";
+                AskingQry = " Rapa+(Rapa*(" + BackPer + ")/100) AS AskingRate,(Rapa+(Rapa*(" + BackPer + ")/100)) * Round((CONVERT(decimal(9,3),TotCarats)),3,1) AS AskingAmount," + BackPer + " As AskingBack ";
             }
             else if (BackPlusMinus != 0)
             {
-                AskingQry = " Rapa+(Rapa*(ViewStockReport.back+" + BackPlusMinus + ")/100) AS AskingRate,(Rapa+(Rapa*(ViewStockReport.back+" + BackPlusMinus + ")/100)) * Round((CONVERT(decimal(9,3),TotCarats + MemoIn )),3,1) AS AskingAmount,ViewStockReport.Back+" + BackPlusMinus + " As AskingBack ";
+                AskingQry = " Rapa+(Rapa*(ViewStockReport.back+" + BackPlusMinus + ")/100) AS AskingRate,(Rapa+(Rapa*(ViewStockReport.back+" + BackPlusMinus + ")/100)) * Round((CONVERT(decimal(9,3),TotCarats)),3,1) AS AskingAmount,ViewStockReport.Back+" + BackPlusMinus + " As AskingBack ";
             }
             else if (RatePer != 0)
             {
-                AskingQry = " (ROUND(((Rate+(Rate*(" + RatePer + ")/100))/10)+.49,0))*10 AS AskingRate,(ROUND(((Rate+(Rate*(" + RatePer + ")/100))/10)+.49,0))*10 * Round((CONVERT(decimal(9,3),TotCarats + MemoIn )),3,1) AS AskingAmount,CASE WHEN Rapa = 0 OR Rapa IS NULL THEN 0 ELSE (ROUND(((Rate+(Rate*(" + RatePer + ")/100))/10)+.49,0))*10 * 100 / Rapa - 100 END AS AskingBack ";
+                AskingQry = " (ROUND(((Rate+(Rate*(" + RatePer + ")/100))/10)+.49,0))*10 AS AskingRate,(ROUND(((Rate+(Rate*(" + RatePer + ")/100))/10)+.49,0))*10 * Round((CONVERT(decimal(9,3),TotCarats)),3,1) AS AskingAmount,CASE WHEN Rapa = 0 OR Rapa IS NULL THEN 0 ELSE (ROUND(((Rate+(Rate*(" + RatePer + ")/100))/10)+.49,0))*10 * 100 / Rapa - 100 END AS AskingBack ";
             }
             else if (RatePlusMinus != 0)
             {
-                AskingQry = " Rate+" + RatePlusMinus + " AS AskingRate, ((rate+" + RatePlusMinus + ") * Round((CONVERT(decimal(9,3),TotCarats + MemoIn )),3,1)) AS AskingAmount,CASE WHEN Rapa = 0 OR Rapa IS NULL THEN 0 ELSE ((((Rate+" + RatePlusMinus + " )*100) / Rapa) - 100) END As AskingBack ";
+                AskingQry = " Rate+" + RatePlusMinus + " AS AskingRate, ((rate+" + RatePlusMinus + ") * Round((CONVERT(decimal(9,3),TotCarats)),3,1)) AS AskingAmount,CASE WHEN Rapa = 0 OR Rapa IS NULL THEN 0 ELSE ((((Rate+" + RatePlusMinus + " )*100) / Rapa) - 100) END As AskingBack ";
             }
             else
             {
-                AskingQry = " SUM(Rate) AS AskingRate,SUM(Back) AS AskingBack,ROUND(CONVERT(DECIMAL(18, 2), SUM((TotCarats + MemoIn) * ISNULL(Rate, 0))), 2,1) AS AskingAmount";
+                AskingQry = " SUM(Rate) AS AskingRate,SUM(Back) AS AskingBack,ROUND(CONVERT(DECIMAL(18, 2), SUM(TotCarats * ISNULL(Rate, 0))), 2,1) AS AskingAmount";
             }
 
             AppendListFilter(ref Where, filter.ShapeGroup, "ShapeGroupId");
@@ -150,7 +150,7 @@ namespace Dia_CoreAPI.Repositories.Classes.ParcelDashboard
 
             if (filter.CtsFrm != 0 && filter.CtsTo != 0)
             {
-                Where += " And Round((CONVERT(decimal(9,3),TotCarats + MemoIn )),3,1) between " + filter.CtsFrm + " And " + filter.CtsTo + "";
+                Where += " And Round((CONVERT(decimal(9,3),TotCarats)),3,1) between " + filter.CtsFrm + " And " + filter.CtsTo + "";
             }
 
             if (filter.PriceFrm != 0 && filter.PriceTo != 0)
@@ -295,23 +295,23 @@ namespace Dia_CoreAPI.Repositories.Classes.ParcelDashboard
             string AskingQry;
             if (BackPer != 0)
             {
-                AskingQry = " Rapa+(Rapa*(" + BackPer + ")/100) AS AskingRate,(Rapa+(Rapa*(" + BackPer + ")/100)) * Round((CONVERT(decimal(9,3),TotCarats + MemoIn )),3,1) AS AskingAmount," + BackPer + " As AskingBack ";
+                AskingQry = " Rapa+(Rapa*(" + BackPer + ")/100) AS AskingRate,(Rapa+(Rapa*(" + BackPer + ")/100)) * Round((CONVERT(decimal(9,3),TotCarats)),3,1) AS AskingAmount," + BackPer + " As AskingBack ";
             }
             else if (BackPlusMinus != 0)
             {
-                AskingQry = " Rapa+(Rapa*(ViewStockReport.back+" + BackPlusMinus + ")/100) AS AskingRate,(Rapa+(Rapa*(ViewStockReport.back+" + BackPlusMinus + ")/100)) * Round((CONVERT(decimal(9,3),TotCarats + MemoIn )),3,1) AS AskingAmount,ViewStockReport.Back+" + BackPlusMinus + " As AskingBack ";
+                AskingQry = " Rapa+(Rapa*(ViewStockReport.back+" + BackPlusMinus + ")/100) AS AskingRate,(Rapa+(Rapa*(ViewStockReport.back+" + BackPlusMinus + ")/100)) * Round((CONVERT(decimal(9,3),TotCarats)),3,1) AS AskingAmount,ViewStockReport.Back+" + BackPlusMinus + " As AskingBack ";
             }
             else if (RatePer != 0)
             {
-                AskingQry = " (ROUND(((Rate+(Rate*(" + RatePer + ")/100))/10)+.49,0))*10 AS AskingRate,(ROUND(((Rate+(Rate*(" + RatePer + ")/100))/10)+.49,0))*10 * Round((CONVERT(decimal(9,3),TotCarats + MemoIn )),3,1) AS AskingAmount,CASE WHEN Rapa = 0 OR Rapa IS NULL THEN 0 ELSE (ROUND(((Rate+(Rate*(" + RatePer + ")/100))/10)+.49,0))*10 * 100 / Rapa - 100 END AS AskingBack ";
+                AskingQry = " (ROUND(((Rate+(Rate*(" + RatePer + ")/100))/10)+.49,0))*10 AS AskingRate,(ROUND(((Rate+(Rate*(" + RatePer + ")/100))/10)+.49,0))*10 * Round((CONVERT(decimal(9,3),TotCarats)),3,1) AS AskingAmount,CASE WHEN Rapa = 0 OR Rapa IS NULL THEN 0 ELSE (ROUND(((Rate+(Rate*(" + RatePer + ")/100))/10)+.49,0))*10 * 100 / Rapa - 100 END AS AskingBack ";
             }
             else if (RatePlusMinus != 0)
             {
-                AskingQry = " Rate+" + RatePlusMinus + " AS AskingRate, ((rate+" + RatePlusMinus + ") * Round((CONVERT(decimal(9,3),TotCarats + MemoIn )),3,1)) AS AskingAmount,CASE WHEN Rapa = 0 OR Rapa IS NULL THEN 0 ELSE ((((Rate+" + RatePlusMinus + " )*100) / Rapa) - 100) END As AskingBack ";
+                AskingQry = " Rate+" + RatePlusMinus + " AS AskingRate, ((rate+" + RatePlusMinus + ") * Round((CONVERT(decimal(9,3),TotCarats)),3,1)) AS AskingAmount,CASE WHEN Rapa = 0 OR Rapa IS NULL THEN 0 ELSE ((((Rate+" + RatePlusMinus + " )*100) / Rapa) - 100) END As AskingBack ";
             }
             else
             {
-                AskingQry = " Rate AS AskingRate,Back As AskingBack,Round((CONVERT(decimal(18, 2), Round((CONVERT(decimal(18, 3), TotCarats + MemoIn)), 3, 1) * ISNULL(Rate, 0))), 2, 1) AS AskingAmount ";
+                AskingQry = " Rate AS AskingRate,Back As AskingBack,Round((CONVERT(decimal(18, 2), Round((CONVERT(decimal(18, 3), TotCarats)), 3, 1) * ISNULL(Rate, 0))), 2, 1) AS AskingAmount ";
             }
 
             AppendListFilter(ref Where, filter.ShapeGroup, "ShapeGroupId");
@@ -337,7 +337,7 @@ namespace Dia_CoreAPI.Repositories.Classes.ParcelDashboard
             AppendListFilter(ref Where, filter.Sieve, "Sieve");
 
             if (filter.CtsFrm != 0 && filter.CtsTo != 0)
-                Where += " And Round((CONVERT(decimal(9,3),TotCarats + MemoIn )),3,1) between " + filter.CtsFrm + " And " + filter.CtsTo + "";
+                Where += " And Round((CONVERT(decimal(9,3),TotCarats)),3,1) between " + filter.CtsFrm + " And " + filter.CtsTo + "";
 
             if (filter.BackFrm != 0 && filter.BackTo != 0)
                 Where += " And (Back between " + filter.BackFrm + " And " + filter.BackTo + ")";

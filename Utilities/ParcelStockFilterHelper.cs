@@ -113,7 +113,7 @@ namespace Dia_CoreAPI.Utilities
 
             // --- Numeric range filters ---
             if (filter.CtsFrm != 0 && filter.CtsTo != 0)
-                where += $" And Round((CONVERT(decimal(9,3),TotCarats + MemoIn)),3,1) between {FormatNum(filter.CtsFrm)} And {FormatNum(filter.CtsTo)}";
+                where += $" And Round((CONVERT(decimal(9,3),TotCarats)),3,1) between {FormatNum(filter.CtsFrm)} And {FormatNum(filter.CtsTo)}";
 
             if (filter.BackFrm != 0 && filter.BackTo != 0)
                 where += $" And (Back between {FormatNum(filter.BackFrm)} And {FormatNum(filter.BackTo)})";

@@ -95,6 +95,9 @@ namespace Dia_CoreAPI.Services
                 BalCts = row.BalanceStock,
                 BalRate = row.BalancePrice,
                 BalAmount = row.BalanceAmount,
+                InPcs = row.InPcs,
+                OutPcs = row.OutPcs,
+                BalPcs = row.BalancePcs,
                 invcode = row.invcode > 0 ? row.invcode.ToString() : null
             };
         }
@@ -143,7 +146,7 @@ namespace Dia_CoreAPI.Services
 
         private (string StkInStr, string StkOutStr) ProcessStockInAndOutTypes(StockRegisterReportFilterDto filter)
         {
-            List<string> stkIn = new List<string> { "OpStk" };
+            List<string> stkIn = new List<string>();
             List<string> stkOut = new List<string>();
 
             if (filter.SelectedTypes != null && filter.SelectedTypes.Any())
@@ -154,29 +157,29 @@ namespace Dia_CoreAPI.Services
                     switch (type)
                     {
                         case "ALL":
-                            stkIn.AddRange(new[] { "OpStk", "PPUR", "CPUR", "PSaleRtn", "CSaleRtn", "PMemoIn", "CMemoIn", "MemoRtnP", "StkTrn", "JewTrn", "MixMemoRtnP" });
-                            stkOut.AddRange(new[] { "PSALE", "CSALE", "PPurRtn", "CPurrtn", "PMemoOut", "CMemoOut", "MemoInRtnP", "StkTrn", "JewTrn", "MixMemoInRtn" });
+                            stkIn.AddRange(new[] { "OpStk", "PPUR", "CPUR", "PSaleRtn", "CSaleRtn", "PMemoIn", "CMemoIn", "MemoRtnP", "StkTrn", "JewTrn", "MixMemoRtnP", "PartyHoldRtn" });
+                            stkOut.AddRange(new[] { "PSALE", "CSALE", "PPurRtn", "CPurrtn", "PMemoOut", "CMemoOut", "MemoInRtnP", "StkTrn", "JewTrn", "MixMemoInRtn", "PartyHold" });
                             break;
 
-                        case "PUR": stkIn.Add("PPUR"); break;
-                        case "PURRTN": stkOut.Add("PPurRtn"); break;
-                        case "SALE": stkOut.Add("PSALE"); break;
-                        case "SALERTN": stkIn.Add("PSaleRtn"); break;
+                        case "PUR": stkIn.AddRange(new[] { "OpStk", "PPUR" }); break;
+                        case "PURRTN": stkIn.Add("OpStk"); stkOut.Add("PPurRtn"); break;
+                        case "SALE": stkIn.Add("OpStk"); stkOut.Add("PSALE"); break;
+                        case "SALERTN": stkIn.AddRange(new[] { "OpStk", "PSaleRtn" }); break;
                         case "MEMOIN": stkIn.Add("PMemoIn"); break;
                         case "MEMOINRTN": stkOut.Add("MemoInRtnP"); break;
                         case "MEMOOUT": stkOut.Add("PMemoOut"); break;
                         case "MEMOOUTRTN": stkIn.Add("MemoRtnP"); break;
-                        case "GPUR": stkIn.Add("CPUR"); break;
-                        case "GPURRTN": stkOut.Add("CPurrtn"); break;
-                        case "GSALE": stkOut.Add("CSALE"); break;
-                        case "GSALERTN": stkIn.Add("CSaleRtn"); break;
+                        case "GPUR": stkIn.AddRange(new[] { "OpStk", "CPUR" }); break;
+                        case "GPURRTN": stkIn.Add("OpStk"); stkOut.Add("CPurrtn"); break;
+                        case "GSALE": stkIn.Add("OpStk"); stkOut.Add("CSALE"); break;
+                        case "GSALERTN": stkIn.AddRange(new[] { "OpStk", "CSaleRtn" }); break;
                         case "GMEMOIN": stkIn.Add("CMemoIn"); break;
                         case "GMEMOOUT": stkOut.Add("CMemoOut"); break;
                         case "GMEMOINRTN": stkOut.Add("MixMemoInRtn"); break;
                         case "GMEMOOUTRTN": stkIn.Add("MixMemoRtnP"); break;
 
                         case "STKTRN":
-                            stkIn.Add("StkTrn");
+                            stkIn.AddRange(new[] { "OpStk", "StkTrn" });
                             stkOut.Add("StkTrn");
                             stkOut.Add("JewTrn");
                             break;
@@ -191,11 +194,12 @@ namespace Dia_CoreAPI.Services
                     switch (type)
                     {
                         case "ALL":
-                            stkIn.AddRange(new[] { "OpStk", "PPUR", "CPUR", "PSaleRtn", "CSaleRtn", "PMemoIn", "CMemoIn", "MemoRtnP", "StkTrn", "JewTrn", "MixMemoRtnP" });
-                            stkOut.AddRange(new[] { "PSALE", "CSALE", "PPurRtn", "CPurrtn", "PMemoOut", "CMemoOut", "MemoInRtnP", "StkTrn", "JewTrn", "MixMemoInRtn" });
+                            stkIn.AddRange(new[] { "OpStk", "PPUR", "CPUR", "PSaleRtn", "CSaleRtn", "PMemoIn", "CMemoIn", "MemoRtnP", "StkTrn", "JewTrn", "MixMemoRtnP", "PartyHoldRtn" });
+                            stkOut.AddRange(new[] { "PSALE", "CSALE", "PPurRtn", "CPurrtn", "PMemoOut", "CMemoOut", "MemoInRtnP", "StkTrn", "JewTrn", "MixMemoInRtn", "PartyHold" });
                             break;
 
                         case "PUR":
+                            stkIn.Add("OpStk");
                             stkIn.Add("PPUR");
                             stkOut.Add("PPurRtn");
                             stkIn.Add("CPUR");
@@ -217,6 +221,7 @@ namespace Dia_CoreAPI.Services
                             break;
 
                         case "SALE":
+                            stkIn.Add("OpStk");
                             stkOut.Add("PSALE");
                             stkIn.Add("PSaleRtn");
                             stkOut.Add("CSALE");
@@ -224,7 +229,7 @@ namespace Dia_CoreAPI.Services
                             break;
 
                         case "STKTRN":
-                            stkIn.Add("StkTrn");
+                            stkIn.AddRange(new[] { "OpStk", "StkTrn" });
                             stkOut.Add("StkTrn");
                             stkOut.Add("JewTrn");
                             break;
