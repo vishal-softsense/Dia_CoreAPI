@@ -18,7 +18,7 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
             var tableOrError = ReadExcel(dto.ImportFile);
             if (!tableOrError.Success) return tableOrError.Error;
             var dt = tableOrError.Table!;
-            if (dt.Columns.Count < 1 || dt.Columns[0].ColumnName.Trim() != "LotNo")
+            if (dt.Columns.Count < 1 || !string.Equals(dt.Columns[0].ColumnName.Trim(), "LotNo", StringComparison.OrdinalIgnoreCase))
                 return new ImportGradingResult(false, "Invalid file format. First column must be LotNo....!");
 
             for (int i = 0; i < dt.Rows.Count; i++)
@@ -38,6 +38,8 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
 
                     sql.StartTransaction();
                     var itemCode = sql.GetLotNo("And LotNo In(''" + Cell(dt.Rows[i], 0).Replace("'", "''") + "'')");
+                    sql.CommitTransaction();
+
                     var category = Cell(dt.Rows[i], 2);
                     var productType = Cell(dt.Rows[i], 3);
                     var itemGroupId = Cell(dt.Rows[i], 4);
@@ -173,12 +175,12 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                         stockCurrencyRate: CellFlt(dt.Rows[i], 18),
                         stockCurrencyAmount: CellFlt(dt.Rows[i], 19),
                         companyIdStr: companyId);
-                    sql.CommitTransaction();
                 }
             }
-            catch
+            catch (Exception ex)
             {
                 sql.RollbackTransaction();
+                return new ImportGradingResult(false, "Error occurred during upload: " + ex.Message);
             }
 
             return new ImportGradingResult(true, "Parcel Item Data Upload Succesfull.");
@@ -208,17 +210,19 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
 
                     sql.StartTransaction();
                     var itemCode = sql.GetLotNo("And LotNo In(''" + Cell(row, 0).Replace("'", "''") + "'')");
+                    sql.CommitTransaction();
+
                     var action = string.IsNullOrEmpty(itemCode) ? "insert" : "update";
                     var code = string.IsNullOrEmpty(itemCode) ? 0 : Convert.ToInt32(itemCode);
                     float weight = CellFlt(row, 11);
                     float actualRate = CellFlt(row, 119);
                     await SaveSolitaireRowAsync(row, code, action, companyid, companyId, weight, actualRate);
-                    sql.CommitTransaction();
                 }
             }
-            catch
+            catch (Exception ex)
             {
                 sql.RollbackTransaction();
+                return new ImportGradingResult(false, "Error occurred during upload: " + ex.Message);
             }
 
             return new ImportGradingResult(true, "Solitaire Item Data Upload Succesfull.");
@@ -356,11 +360,12 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
             var tableOrError = ReadExcel(dto.ImportFile);
             if (!tableOrError.Success) return tableOrError.Error;
             var dt = tableOrError.Table!;
-            if (dt.Columns.Count < 1 || dt.Columns[0].ColumnName.Trim() != "Account Name")
+            if (dt.Columns.Count < 1 || !string.Equals(dt.Columns[0].ColumnName.Trim(), "Account Name", StringComparison.OrdinalIgnoreCase))
                 return new ImportGradingResult(false, "Account File is not valid.");
 
             var regex = new Regex(@"^[A-Za-z0-9 &()'._|-]*$");
             int companyid = ParseCompanyId(companyId);
+            var curCodeCache = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
             using var sql = await CreateSqlTempAsync(companyId);
             try
             {
@@ -370,13 +375,21 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                     if (string.IsNullOrEmpty(accName) || !regex.IsMatch(accName))
                         continue;
 
+                    var curSymbol = Cell(dt.Rows[i], 6).Trim();
+                    if (!curCodeCache.TryGetValue(curSymbol, out long curcode))
+                    {
+                        curcode = await _repository.GetCurCodeAsync("Symbol='" + curSymbol.Replace("'", "''") + "'", companyId);
+                        curCodeCache[curSymbol] = curcode;
+                    }
+
                     sql.StartTransaction();
                     var ugrcode = sql.GetAccountCode("And AccGrpName=''" + Cell(dt.Rows[i], 2).Replace("'", "''") + "''");
                     var accTypeCode = sql.GetAccountTypeCode("And AccDisc=''" + Cell(dt.Rows[i], 3).Replace("'", "''") + "''");
                     var aclevel = sql.GetAccountLevel("And AccGrpName=''" + Cell(dt.Rows[i], 2).Replace("'", "''") + "''");
-                    int level = (int.TryParse(aclevel, out var lvl) ? lvl : 0) + 1;
-                    long curcode = await _repository.GetCurCodeAsync("Symbol='" + Cell(dt.Rows[i], 6).ToString() + "'", companyId);
                     var accountcode = sql.GetAccountCode(" And AccGrpName IN(''" + accName.Replace("'", "''") + "'')");
+                    sql.CommitTransaction();
+
+                    int level = (int.TryParse(aclevel, out var lvl) ? lvl : 0) + 1;
                     var action = string.IsNullOrEmpty(accountcode) ? "insert" : "update";
                     var code = string.IsNullOrEmpty(accountcode) ? 0 : Convert.ToInt32(accountcode);
 
@@ -398,12 +411,12 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                         Cell(dt.Rows[i], 63), Cell(dt.Rows[i], 64), null, Cell(dt.Rows[i], 54), Cell(dt.Rows[i], 55), null,
                         null, null, false, false, null, null, null, null, Cell(dt.Rows[i], 26), Cell(dt.Rows[i], 59),
                         false, null, companyid, null, Cell(dt.Rows[i], 66), action, companyId);
-                    sql.CommitTransaction();
                 }
             }
-            catch
+            catch (Exception ex)
             {
                 sql.RollbackTransaction();
+                return new ImportGradingResult(false, "Error occurred during upload: " + ex.Message);
             }
 
             return new ImportGradingResult(true, "Account Data Upload Succesfull.");
@@ -414,42 +427,46 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
             var tableOrError = ReadExcel(dto.ImportFile);
             if (!tableOrError.Success) return tableOrError.Error;
             var dt = tableOrError.Table!;
-            if (dt.Columns.Count < 1 || dt.Columns[0].ColumnName.Trim() != "BillNo")
+            if (dt.Columns.Count < 1 || !string.Equals(dt.Columns[0].ColumnName.Trim(), "BillNo", StringComparison.OrdinalIgnoreCase))
                 return new ImportGradingResult(false, "The provided Purchase  data file is invalid....! ");
 
             int companyid = ParseCompanyId(companyId);
             int usercode = int.TryParse(userId, out var uid) ? uid : 0;
+
+            // Load static master/stock currency settings once outside the transaction
+            float mCurCode = await _repository.GetMCurIdAsync(companyId);
+            float sCurCode = await _repository.GetSCurIdAsync(companyId);
+            string mCurOperatorM = await _repository.GetMCurOperatorAsync(" and ID=" + mCurCode, companyId);
+            string sCurOperatorM = await _repository.GetSCurOperatorAsync(" and ID=" + mCurCode, companyId);
+            var curOpCache = new Dictionary<int, (string MOp, string SOp)>();
+
             using var sql = await CreateSqlTempAsync(companyId);
             try
             {
                 for (int i = 0; i < dt.Rows.Count; i++)
                 {
-                    sql.StartTransaction();
                     var partyAccGrp = Cell(dt.Rows[i], 8).Trim();
                     var adatAccGrp = Cell(dt.Rows[i], 15).Trim();
                     var brokerAccGrp = Cell(dt.Rows[i], 16).Trim();
                     if (partyAccGrp == "")
                         return new ImportGradingResult(false, $"Row {i + 2}: Party name is missing in Excel.");
 
-                    var accountcode = sql.GetAccountCode(" And AccGrpName IN(''" + partyAccGrp.Replace("'", "''") + "'')");
-                    var commcode = string.IsNullOrEmpty(adatAccGrp) ? null : sql.GetAccountCode(" And AccGrpName IN(''" + adatAccGrp.Replace("'", "''") + "'')");
-                    var brokercode = string.IsNullOrEmpty(brokerAccGrp) ? null : sql.GetAccountCode(" And AccGrpName IN(''" + brokerAccGrp.Replace("'", "''") + "'')");
+                    if (!DateTime.TryParse(Cell(dt.Rows[i], 5), out var parsedDate) || !DateTime.TryParse(Cell(dt.Rows[i], 7), out var parsedDate1))
+                        return new ImportGradingResult(false, $"Row {i + 2}: Invalid date format in DATE or Duedate column.");
 
-                    if (!string.IsNullOrEmpty(partyAccGrp) && string.IsNullOrEmpty(accountcode))
-                        return new ImportGradingResult(false, $"Account '{partyAccGrp}' not found in master.");
-                    if (!string.IsNullOrEmpty(adatAccGrp) && string.IsNullOrEmpty(commcode))
-                        return new ImportGradingResult(false, $"Adat account '{adatAccGrp}' not found in master.");
-                    if (!string.IsNullOrEmpty(brokerAccGrp) && string.IsNullOrEmpty(brokercode))
-                        return new ImportGradingResult(false, $"Broker account '{brokerAccGrp}' not found in master.");
-
-                    long accountCodeLong = !string.IsNullOrEmpty(accountcode) ? Convert.ToInt64(accountcode) : 0;
-                    long brokerCodeLong = !string.IsNullOrEmpty(brokercode) ? Convert.ToInt64(brokercode) : 0;
-                    long commCodeLong = !string.IsNullOrEmpty(commcode) ? Convert.ToInt64(commcode) : 0;
                     int curcode = CellInt(dt.Rows[i], 21);
                     float mCurBaseRate = CellFlt(dt.Rows[i], 13);
                     float sCurBaseRate = 1;
-                    string mCurOperator = await _repository.GetMCurOperatorAsync(" and ID=" + curcode, companyId);
-                    string sCurOperator = await _repository.GetSCurOperatorAsync(" and ID=" + curcode, companyId);
+                    if (!curOpCache.TryGetValue(curcode, out var ops))
+                    {
+                        ops = (
+                            await _repository.GetMCurOperatorAsync(" and ID=" + curcode, companyId),
+                            await _repository.GetSCurOperatorAsync(" and ID=" + curcode, companyId)
+                        );
+                        curOpCache[curcode] = ops;
+                    }
+                    string mCurOperator = ops.MOp;
+                    string sCurOperator = ops.SOp;
                     float totCarats = CellFlt(dt.Rows[i], 9);
                     double usdAmount = CellDbl(dt.Rows[i], 10);
                     double plusMinusAmount = CellDbl(dt.Rows[i], 11);
@@ -459,13 +476,25 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                     double sCurNeTAmt = Convert.ToDouble(amountResponse[1]);
                     float mToSCurRate = sCurNeTAmt == 0 ? 0 : (float)mCurNetAmt / (float)sCurNeTAmt;
                     float finalMAmount = CellFlt(dt.Rows[i], 10);
-                    float mCurCode = await _repository.GetMCurIdAsync(companyId);
-                    float sCurCode = await _repository.GetSCurIdAsync(companyId);
-                    string mCurOperatorM = await _repository.GetMCurOperatorAsync(" and ID=" + mCurCode, companyId);
-                    string sCurOperatorM = await _repository.GetSCurOperatorAsync(" and ID=" + mCurCode, companyId);
                     var finalAmountResponse = GetConvertAmount(mCurCode, (float)mCurNetAmt, 1, mCurOperatorM, mToSCurRate, sCurOperatorM, mCurCode, sCurCode);
                     double.TryParse(finalAmountResponse[0], out double mCurFinalAmt);
                     double.TryParse(finalAmountResponse[1], out double sCurFinalAmt);
+
+                    sql.StartTransaction();
+                    var accountcode = sql.GetAccountCode(" And AccGrpName IN(''" + partyAccGrp.Replace("'", "''") + "'')");
+                    var commcode = string.IsNullOrEmpty(adatAccGrp) ? null : sql.GetAccountCode(" And AccGrpName IN(''" + adatAccGrp.Replace("'", "''") + "'')");
+                    var brokercode = string.IsNullOrEmpty(brokerAccGrp) ? null : sql.GetAccountCode(" And AccGrpName IN(''" + brokerAccGrp.Replace("'", "''") + "'')");
+
+                    if (!string.IsNullOrEmpty(partyAccGrp) && string.IsNullOrEmpty(accountcode))
+                        return FailJewelleryUpload(sql, $"Account '{partyAccGrp}' not found in master.");
+                    if (!string.IsNullOrEmpty(adatAccGrp) && string.IsNullOrEmpty(commcode))
+                        return FailJewelleryUpload(sql, $"Adat account '{adatAccGrp}' not found in master.");
+                    if (!string.IsNullOrEmpty(brokerAccGrp) && string.IsNullOrEmpty(brokercode))
+                        return FailJewelleryUpload(sql, $"Broker account '{brokerAccGrp}' not found in master.");
+
+                    long accountCodeLong = !string.IsNullOrEmpty(accountcode) ? Convert.ToInt64(accountcode) : 0;
+                    long brokerCodeLong = !string.IsNullOrEmpty(brokercode) ? Convert.ToInt64(brokercode) : 0;
+                    long commCodeLong = !string.IsNullOrEmpty(commcode) ? Convert.ToInt64(commcode) : 0;
 
                     var trnType = Cell(dt.Rows[i], 1);
                     var invno = sql.GetMaxInvNo(" And TrnType=''" + trnType.Replace("'", "''") + "'' ");
@@ -474,9 +503,6 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                     double brokerPer = CellDbl(dt.Rows[i], 18);
                     double adatamount = mCurFinalAmt * adatPer / 100;
                     double brokeramount = (mCurFinalAmt - adatamount) * brokerPer / 100;
-
-                    if (!DateTime.TryParse(Cell(dt.Rows[i], 5), out var parsedDate) || !DateTime.TryParse(Cell(dt.Rows[i], 7), out var parsedDate1))
-                        return new ImportGradingResult(false, $"Row {i + 2}: Invalid date format in DATE or Duedate column.");
 
                     if (!string.IsNullOrEmpty(Cell(dt.Rows[i], 0)))
                     {
@@ -505,32 +531,36 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
             var tableOrError = ReadExcel(dto.ImportFile);
             if (!tableOrError.Success) return tableOrError.Error;
             var dt = tableOrError.Table!;
-            if (dt.Columns.Count < 1 || dt.Columns[0].ColumnName != "BillNo")
+            if (dt.Columns.Count < 1 || !string.Equals(dt.Columns[0].ColumnName.Trim(), "BillNo", StringComparison.OrdinalIgnoreCase))
                 return new ImportGradingResult(false, "The purchase file format is invalid.");
 
             int companyid = ParseCompanyId(companyId);
             int usercode = int.TryParse(userId, out var uid) ? uid : 0;
+            var curOpCache = new Dictionary<int, (string MOp, string SOp)>();
             using var sql = await CreateSqlTempAsync(companyId);
             try
             {
                 for (int i = 0; i < dt.Rows.Count; i++)
                 {
-                    sql.StartTransaction();
-                    int curcode = CellInt(dt.Rows[i], 14);
-                    float mCurBaseRate = CellFlt(dt.Rows[i], 17);
-                    float sCurBaseRate = 85;
-                    string mCurOperator = await _repository.GetMCurOperatorAsync(" and ID=" + curcode, companyId);
-                    string sCurOperator = await _repository.GetSCurOperatorAsync(" and ID=" + curcode, companyId);
                     var billNo = Cell(dt.Rows[i], 0).Trim();
                     var trnType = Cell(dt.Rows[i], 1).Trim();
                     if (string.IsNullOrEmpty(billNo) || string.IsNullOrEmpty(trnType))
                         return new ImportGradingResult(false, $"Row {i + 1}: BillNo or TrnType is missing.");
 
-                    var t = sql.GetCheckTrntype("and BillNo=''" + billNo.Replace("'", "''") + "'' and TrnType=''" + trnType.Replace("'", "''") + "'' and DeleteFlag=0 ");
-                    if (string.IsNullOrEmpty(t))
-                        return new ImportGradingResult(false, "Invalid purchase details file. Please check the file format and try again.");
+                    if (!DateTime.TryParse(Cell(dt.Rows[i], 15), out var parsedDate))
+                        return new ImportGradingResult(false, $"Row {i + 2}: Invalid date format in DATE or Duedate column.");
 
-                    var maxSPCode = sql.GetMaxSPCode("and BillNo=''" + billNo.Replace("'", "''") + "'' and TrnType=''" + trnType.Replace("'", "''") + "'' and DeleteFlag=0  ");
+                    int curcode = CellInt(dt.Rows[i], 14);
+                    float mCurBaseRate = CellFlt(dt.Rows[i], 17);
+                    float sCurBaseRate = 85;
+                    if (!curOpCache.TryGetValue(curcode, out var ops))
+                    {
+                        ops = (
+                            await _repository.GetMCurOperatorAsync(" and ID=" + curcode, companyId),
+                            await _repository.GetSCurOperatorAsync(" and ID=" + curcode, companyId)
+                        );
+                        curOpCache[curcode] = ops;
+                    }
                     float purAmount = CellFlt(dt.Rows[i], 13);
                     double less1 = CellDbl(dt.Rows[i], 10);
                     double less2 = CellDbl(dt.Rows[i], 11);
@@ -538,13 +568,18 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                     if (less1 != 0) purAmount = purAmount * (100 + (float)less1) / 100;
                     if (less2 != 0) purAmount = purAmount * (100 + (float)less2) / 100;
                     if (less3 != 0) purAmount = purAmount * (100 + (float)less3) / 100;
-                    var purAmountResponse = await _repository.GetConvertAmountAsync(curcode, purAmount, mCurBaseRate, mCurOperator, sCurBaseRate, sCurOperator, companyId);
+                    var purAmountResponse = await _repository.GetConvertAmountAsync(curcode, purAmount, mCurBaseRate, ops.MOp, sCurBaseRate, ops.SOp, companyId);
                     double purMCurAmt = Convert.ToDouble(purAmountResponse[0]);
                     double purSCurAmt = Convert.ToDouble(purAmountResponse[1]);
+
+                    sql.StartTransaction();
+                    var t = sql.GetCheckTrntype("and BillNo=''" + billNo.Replace("'", "''") + "'' and TrnType=''" + trnType.Replace("'", "''") + "'' and DeleteFlag=0 ");
+                    if (string.IsNullOrEmpty(t))
+                        return FailJewelleryUpload(sql, "Invalid purchase details file. Please check the file format and try again.");
+
+                    var maxSPCode = sql.GetMaxSPCode("and BillNo=''" + billNo.Replace("'", "''") + "'' and TrnType=''" + trnType.Replace("'", "''") + "'' and DeleteFlag=0  ");
                     var itemCode = sql.GetMaxItemCode(" AND LotNo = ''" + Cell(dt.Rows[i], 2).Replace("'", "''") + "''");
                     int maxItemCode = int.TryParse(itemCode, out var ic) ? ic : 0;
-                    if (!DateTime.TryParse(Cell(dt.Rows[i], 15), out var parsedDate))
-                        return new ImportGradingResult(false, $"Row {i + 2}: Invalid date format in DATE or Duedate column.");
 
                     sql.InsertSalePurTran(parsedDate, trnType, Cell(dt.Rows[i], 16), Convert.ToInt32(maxSPCode), maxItemCode, Cell(dt.Rows[i], 3),
                         CellFlt(dt.Rows[i], 7), CellFlt(dt.Rows[i], 4), CellDbl(dt.Rows[i], 9), CellDbl(dt.Rows[i], 5), CellDbl(dt.Rows[i], 6),
@@ -681,7 +716,7 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
             var tableOrError = ReadExcel(dto.ImportFile);
             if (!tableOrError.Success) return tableOrError.Error;
             var dt = tableOrError.Table!;
-            if (dt.Columns.Count < 2 || dt.Columns[1].ColumnName != "DiamondLotNo")
+            if (dt.Columns.Count < 2 || !string.Equals(dt.Columns[1].ColumnName.Trim(), "DiamondLotNo", StringComparison.OrdinalIgnoreCase))
                 return new ImportGradingResult(false, "Jewellery Stock Diamond Details file format is invalid");
 
             int companyid = ParseCompanyId(companyId);
@@ -735,7 +770,14 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
             if (missingColumns.Count > 0)
                 return new ImportGradingResult(false, "Invalid Excel format....!");
 
-            foreach (DataRow row in dt.Rows)
+            // Ignore completely blank trailing rows in Excel
+            var nonEmptyRows = dt.AsEnumerable()
+                .Where(r => r.ItemArray.Any(v => v != null && v != DBNull.Value && !string.IsNullOrWhiteSpace(v.ToString())))
+                .ToList();
+            if (nonEmptyRows.Count == 0)
+                return new ImportGradingResult(false, "Excel is empty");
+
+            foreach (DataRow row in nonEmptyRows)
             {
                 if (string.IsNullOrWhiteSpace(Col(row, "StockId")))
                     return new ImportGradingResult(false, "Stock ID cannot be empty.");
@@ -746,19 +788,31 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
             // MVC UploadJewelleryFull: TabSettingMaster Addperinother / Addperinasking
             double otherPer = SettingValue(settings, "Addperinother");
             double askingPer = SettingValue(settings, "Addperinasking");
+            string defaultTrnDate = DateTime.Now.ToString("yyyy-MM-dd");
 
             using var sql = await CreateSqlTempAsync(companyId);
             sql.StartTransaction();
             try
             {
-                var groups = dt.AsEnumerable().GroupBy(r => Col(r, "StockId"));
+                // Cache TabItemMaster lookups per unique DiamondLotNo so repeated lots hit SQL only once
+                var lotSpecsCache = new Dictionary<string, (int ItemCode, Dia_CoreAPI.DTOs.StockAccount.LotNoDataJew? Specs)>(StringComparer.OrdinalIgnoreCase);
+
+                var groups = nonEmptyRows.GroupBy(r => Col(r, "StockId").Trim(), StringComparer.OrdinalIgnoreCase);
                 foreach (var group in groups)
                 {
                     var first = group.First();
-                    string stockId = Col(first, "StockId");
+                    string stockId = Col(first, "StockId").Trim();
                     string stockWhere = " AND Stock_ID = ''" + stockId.Replace("'", "''") + "''";
                     string jewCodeWhere = "and Stock_ID=''" + stockId.Replace("'", "''") + "''";
                     bool isNewStock = !sql.JewStockExists(stockWhere);
+
+                    // Use Excel TrnDate/Date if supplied; otherwise default to today (yyyy-MM-dd)
+                    string excelDateRaw = Col(first, "TrnDate");
+                    if (string.IsNullOrWhiteSpace(excelDateRaw))
+                        excelDateRaw = Col(first, "Date");
+                    string trnDate = DateTime.TryParse(excelDateRaw, out var parsedTrnDate)
+                        ? parsedTrnDate.ToString("yyyy-MM-dd")
+                        : (string.IsNullOrWhiteSpace(excelDateRaw) ? defaultTrnDate : excelDateRaw.Trim());
 
                     // MVC: NetWeight + MetalAmount are calculated (not taken from Excel NetWeight/MetalAmount)
                     var diamondCarats = group.Sum(x => ColDbl(x, "DiamondCarat"));
@@ -769,12 +823,14 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                     var metalAmount = metalRate * calculatedNetWeight * purityRatio;
 
                     // MVC: OtherCharges = Round(CostAmount * OtherPer * 100 / 100, 2)
-                    // FinalAmount = Excel FinalAmount + OtherCharges
+                    // FinalAmount = (Excel FinalAmount if provided, else CostAmount) + OtherCharges
                     // AskingRate = FinalAmount + Round(FinalAmount * AskingPer * 100 / 100, 2)
                     // Actual/Purchase/Bottom/B2B/B2C rates stay Excel "Asking Rate"
                     var costAmount = ColDbl(first, "CostAmount");
                     var otherCharges = Math.Round(costAmount * otherPer * 100 / 100, 2);
-                    var finalAmount = ColDbl(first, "FinalAmount") + otherCharges;
+                    var excelFinalAmount = ColDbl(first, "FinalAmount");
+                    var baseFinalAmount = excelFinalAmount > 0 ? excelFinalAmount : costAmount;
+                    var finalAmount = baseFinalAmount + otherCharges;
                     var askingRate = finalAmount + Math.Round(finalAmount * askingPer * 100 / 100, 2);
                     var excelAskingRate = ColFlt(first, "Asking Rate");
 
@@ -784,7 +840,7 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                     {
                         sql.SaveJewStockMasterData(
                             id: 0,
-                            Trndate: "",
+                            Trndate: trnDate,
                             stockid: stockId,
                             serialno: 0,
                             DesignId: null!,
@@ -836,7 +892,7 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                             totalstoneqty: group.Sum(x => ColInt(x, "StonePcs")),
                             pcs: ColDbl(first, "Pcs"),
                             Description: Col(first, "ItemName"),
-                            MountCategory: Col(first, "JewCategory"),
+                            MountCategory: NormalizeMountCategory(Col(first, "JewCategory")),
                             UseMounting: "",
                             costamount: costAmount,
                             ActionType: "insert");
@@ -847,7 +903,7 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                         jewCode = sql.GetJewCode(jewCodeWhere);
                         sql.SaveJewStockMasterData(
                             id: Convert.ToInt32(jewCode),
-                            Trndate: "",
+                            Trndate: trnDate,
                             stockid: stockId,
                             serialno: 0,
                             DesignId: null!,
@@ -899,7 +955,7 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                             totalstoneqty: group.Sum(x => ColInt(x, "StonePcs")),
                             pcs: ColDbl(first, "Pcs"),
                             Description: Col(first, "ItemName"),
-                            MountCategory: Col(first, "JewCategory"),
+                            MountCategory: NormalizeMountCategory(Col(first, "JewCategory")),
                             UseMounting: "",
                             costamount: costAmount,
                             ActionType: "update");
@@ -914,41 +970,46 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                         if (string.IsNullOrWhiteSpace(diamondLotNo))
                             return FailJewelleryUpload(sql, $"Diamond Lot Number is missing for Stock ID : {stockId}");
 
-                        var itemCode = sql.GetMaxItemCode(" AND LotNo = ''" + diamondLotNo.Replace("'", "''") + "''");
-                        if (string.IsNullOrWhiteSpace(itemCode) || itemCode == "0")
+                        // Fast cached TabItemMaster lookup (avoids scanning heavy closing-stock views 82+ times)
+                        if (!lotSpecsCache.TryGetValue(diamondLotNo, out var lotInfo))
+                        {
+                            lotInfo = sql.GetLotItemSpecsByLotNo(diamondLotNo);
+                            if (lotInfo.ItemCode <= 0)
+                            {
+                                // Fallback: normalize accidental double spaces in Excel (e.g. "CVD RADIANT  3.90 X 2.70")
+                                string normalizedLotNo = Regex.Replace(diamondLotNo, @"\s+", " ");
+                                if (!string.Equals(normalizedLotNo, diamondLotNo, StringComparison.Ordinal))
+                                    lotInfo = sql.GetLotItemSpecsByLotNo(normalizedLotNo);
+                            }
+                            lotSpecsCache[diamondLotNo] = lotInfo;
+                        }
+
+                        if (lotInfo.ItemCode <= 0 || lotInfo.Specs == null)
                             return FailJewelleryUpload(sql, $"Diamond Lot Number '{diamondLotNo}' does not exist in Master.");
 
-                        int maxItemCode = Convert.ToInt32(itemCode);
+                        int maxItemCode = lotInfo.ItemCode;
+                        var lot = lotInfo.Specs;
+                        string resolvedLotNo = !string.IsNullOrWhiteSpace(lot.LotNo) ? lot.LotNo : diamondLotNo;
 
-                        // MVC DIAMOND SAVE: shape/size/sieve/color/clarity from GetLotJewData (lot master), not Excel
-                        if (!string.IsNullOrWhiteSpace(Col(row, "DiamondLotNo")))
-                        {
-                            var data = sql.GetLotJewData(
-                                " AND LotNo = ''" + diamondLotNo.Replace("'", "''") + "'' ");
-
-                            if (data != null && data.Count > 0)
-                            {
-                                var lot = data[0];
-                                sql.SaveStockDiamondDetailsData(
-                                    null,
-                                    Convert.ToInt32(jewCode),
-                                    maxItemCode,
-                                    diamondLotNo,
-                                    Col(row, "DiamondType"),
-                                    lot.ShapeId,
-                                    lot.SizeId,
-                                    lot.SieveId,
-                                    lot.ColorId,
-                                    lot.ClarityId,
-                                    ColInt(row, "DiamondPcs"),
-                                    ColDbl(row, "DiamondCarat"),
-                                    (float)ColDbl(row, "DiamondPrice"),
-                                    ColDbl(row, "DiamondAmount"),
-                                    Col(row, "DiamondLab"),
-                                    "InsertStockDiamond",
-                                    companyid);
-                            }
-                        }
+                        // DIAMOND SAVE: shape/size/sieve/color/clarity from TabItemMaster (lot master), not Excel
+                        sql.SaveStockDiamondDetailsData(
+                            null,
+                            Convert.ToInt32(jewCode),
+                            maxItemCode,
+                            resolvedLotNo,
+                            NormalizeDiamondType(Col(row, "DiamondType")),
+                            lot.ShapeId,
+                            lot.SizeId,
+                            lot.SieveId,
+                            lot.ColorId,
+                            lot.ClarityId,
+                            ColInt(row, "DiamondPcs"),
+                            ColDbl(row, "DiamondCarat"),
+                            (float)ColDbl(row, "DiamondPrice"),
+                            ColDbl(row, "DiamondAmount"),
+                            Col(row, "DiamondLab"),
+                            "InsertStockDiamond",
+                            companyid);
 
                         // MVC STONE SAVE
                         if (!string.IsNullOrWhiteSpace(Col(row, "StoneLotNo")))
@@ -996,6 +1057,26 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
             var match = settings?.FirstOrDefault(s =>
                 string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase));
             return ToDouble(match?.Value);
+        }
+
+        private static string NormalizeMountCategory(string raw)
+        {
+            var trimmed = (raw ?? string.Empty).Trim();
+            if (string.Equals(trimmed, "Finished Jewellery", StringComparison.OrdinalIgnoreCase)) return "Finished Jewellery";
+            if (string.Equals(trimmed, "Semi Jewellery", StringComparison.OrdinalIgnoreCase)) return "Semi Jewellery";
+            if (string.Equals(trimmed, "Mounting", StringComparison.OrdinalIgnoreCase)) return "Mounting";
+            if (string.Equals(trimmed, "Metal", StringComparison.OrdinalIgnoreCase)) return "Metal";
+            return trimmed;
+        }
+
+        private static string NormalizeDiamondType(string raw)
+        {
+            var trimmed = (raw ?? string.Empty).Trim();
+            if (string.Equals(trimmed, "Lab Grown Diamond", StringComparison.OrdinalIgnoreCase)) return "Lab Grown Diamond";
+            if (string.Equals(trimmed, "Natural Diamond", StringComparison.OrdinalIgnoreCase)) return "Natural Diamond";
+            if (string.Equals(trimmed, "Gem Stone", StringComparison.OrdinalIgnoreCase)) return "Gem Stone";
+            if (string.Equals(trimmed, "Mounting", StringComparison.OrdinalIgnoreCase)) return "Mounting";
+            return trimmed;
         }
     }
 }

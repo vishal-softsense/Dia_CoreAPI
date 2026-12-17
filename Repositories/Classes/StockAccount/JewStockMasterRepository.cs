@@ -163,17 +163,21 @@ namespace Dia_CoreAPI.Repositories.Classes.StockAccount
         }
         public async Task<AddMountingStockDto> GetAddMountingStockDataAsync(string companyId)
         {
-            var itemMaster = (await GetItemMasterDropdownAsync(companyId)).ToList();
+            var itemMasterTask = GetItemMasterDropdownAsync(companyId);
+            var categoryTask = GetJewCategoryMasterAsync(companyId);
+            var subCategoryTask = GetJewSubCategoryMasterAsync(companyId);
+            var metalTask = GetJewMetalMasterAsync(companyId);
+            var colorTask = GetJewColorMasterAsync(companyId);
+            var settingTask = GetJewSettingValueAsync(companyId);
 
-            var category = (await GetJewCategoryMasterAsync(companyId)).ToList();
+            await Task.WhenAll(itemMasterTask, categoryTask, subCategoryTask, metalTask, colorTask, settingTask);
 
-            var subCategory = (await GetJewSubCategoryMasterAsync(companyId)).ToList();
-
-            var metal = (await GetJewMetalMasterAsync(companyId)).ToList();
-
-            var color = (await GetJewColorMasterAsync(companyId)).ToList();
-
-            var setting = (await GetJewSettingValueAsync(companyId)).ToList();
+            var itemMaster = itemMasterTask.Result.ToList();
+            var category = categoryTask.Result.ToList();
+            var subCategory = subCategoryTask.Result.ToList();
+            var metal = metalTask.Result.ToList();
+            var color = colorTask.Result.ToList();
+            var setting = settingTask.Result.ToList();
 
             return new AddMountingStockDto
             {
@@ -244,11 +248,21 @@ namespace Dia_CoreAPI.Repositories.Classes.StockAccount
             return result != null;
         }
 
-        public async Task<bool> CheckMountingUsedAsync(string mountingId, string companyId)
+        public async Task<bool> CheckMountingUsedAsync(string mountingId, string companyId, int? excludeJewCode = null)
         {
+            if (string.IsNullOrWhiteSpace(mountingId))
+                return false;
+
+            var safeMounting = mountingId.Trim().Replace("'", "''");
+            string where = $" AND UseMounting = '{safeMounting}' ";
+            if (excludeJewCode.HasValue && excludeJewCode.Value > 0)
+            {
+                where += $" AND JewCode != {excludeJewCode.Value} ";
+            }
+
             var param = new Dictionary<string, object>();
             param.Add("@Type", "JewStock");
-            param.Add("@Where", $" AND UseMounting = '{mountingId}' ");
+            param.Add("@Where", where);
 
             var result = await _sqlDataAccess.SelectDataFromSPSingle<JewStockMasterDto>("GetALLMasterList", param, companyId);
             return result != null;
@@ -314,7 +328,7 @@ namespace Dia_CoreAPI.Repositories.Classes.StockAccount
             param.Add("@MakingType", model.MakingType ?? "");
             param.Add("@MakingRate", model.MakingRate);
             param.Add("@MakingCharges", model.MakingCharges);
-            param.Add("@TotalSettingCharges", model.SettingCharges);
+            param.Add("@TotalSettingCharges", model.SettingCharges != 0 ? model.SettingCharges : model.TotalSettingCharges);
             param.Add("@HandlingChargesPerCarat", model.HandlingChargesPerCarat);
             param.Add("@HandlingCarat", model.HandlingCarat);
             param.Add("@TotalHandlingCharges", model.TotalHandlingCharges);
@@ -407,13 +421,14 @@ namespace Dia_CoreAPI.Repositories.Classes.StockAccount
             return await GetDesignNameAsync($" AND JewCode='{designId}'", companyId);
         }
 
-        public async Task<IEnumerable<BasicDataDto>> GetMountingStockDropdownAsync(string category, string actionType, string companyId)
+        public async Task<IEnumerable<BasicDataDto>> GetMountingStockDropdownAsync(string category, string actionType, string companyId, string? currentMounting = null)
         {
             string strWhere = string.Empty;
 
-            if (category == "Finished Jewellery" || category == "Semi Jewellery")
+            if (string.Equals(category?.Trim(), "Finished Jewellery", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(category?.Trim(), "Semi Jewellery", StringComparison.OrdinalIgnoreCase))
             {
-                if (actionType == "edit")
+                if (string.Equals(actionType, "edit", StringComparison.OrdinalIgnoreCase))
                 {
                     strWhere = " AND (MountCategory = 'Mounting' OR MountCategory = 'Metal')";
                 }
@@ -426,7 +441,43 @@ namespace Dia_CoreAPI.Repositories.Classes.StockAccount
             var param = new Dictionary<string, object>();
             param.Add("@strWhere", strWhere);
 
-            var allMountings = await _sqlDataAccess.SelectDataFromSP<BasicDataDto>("GetlotandmetalDataForDropdown", param, companyId);
+            var allMountings = (await _sqlDataAccess.SelectDataFromSP<BasicDataDto>("GetlotandmetalDataForDropdown", param, companyId)).ToList();
+
+            // On edit, GetlotandmetalDataForDropdown excludes mountings already assigned in TabJewStockMaster.UseMounting
+            // (including this record's own saved mounting). Look it up by Stock_ID/JewCode so the dropdown carries its real numeric JewCode ID.
+            if (!string.IsNullOrWhiteSpace(currentMounting)
+                && !string.Equals(currentMounting.Trim(), "Use Mounting", StringComparison.OrdinalIgnoreCase))
+            {
+                var trimmed = currentMounting.Trim();
+                bool alreadyPresent = allMountings.Any(m =>
+                    string.Equals(m.Name?.Trim(), trimmed, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(m.ID?.Trim(), trimmed, StringComparison.OrdinalIgnoreCase));
+
+                if (!alreadyPresent)
+                {
+                    var safe = trimmed.Replace("'", "''");
+                    var lookupWhere = int.TryParse(trimmed, out int numericCode)
+                        ? $" AND (JewCode = {numericCode} OR Stock_ID = '{safe}') "
+                        : $" AND Stock_ID = '{safe}' ";
+                    var lookupParam = new Dictionary<string, object>
+                    {
+                        { "@Type", "JewStock" },
+                        { "@Where", lookupWhere }
+                    };
+                    var savedRow = await _sqlDataAccess.SelectDataFromSPSingle<JewStockMasterDto>("GetALLMasterList", lookupParam, companyId);
+                    if (savedRow != null && savedRow.JewCode > 0)
+                    {
+                        var stockName = !string.IsNullOrWhiteSpace(savedRow.Stock_ID) ? savedRow.Stock_ID.Trim() : trimmed;
+                        allMountings.Insert(0, new BasicDataDto
+                        {
+                            ID = savedRow.JewCode.ToString(),
+                            Name = stockName,
+                            TextName = stockName,
+                            Type = "MountingJew"
+                        });
+                    }
+                }
+            }
 
             return allMountings;
         }
@@ -549,15 +600,47 @@ namespace Dia_CoreAPI.Repositories.Classes.StockAccount
             param.Add("@Where", $" AND JewCode = {id} ");
             param.Add("@Type", "JewStock");
 
-            var data = await _sqlDataAccess.SelectDataFromSPSingle<JewStockMasterDto>("GetALLMasterList", param, companyId);
-
             // Get diamond details
             var diamondParam = new Dictionary<string, object>();
             diamondParam.Add("@Where", $" AND JewCode = {id} ");
             diamondParam.Add("@Type", "GetJewStockDiamond");
 
+            var dataTask = _sqlDataAccess.SelectDataFromSPSingle<JewStockMasterDto>("GetALLMasterList", param, companyId);
+            var dbDiamondTask = _sqlDataAccess.SelectDataFromSP<GetJewDiamond>("GetALLMasterList", diamondParam, companyId);
+
+            await Task.WhenAll(dataTask, dbDiamondTask);
+
+            var data = dataTask.Result;
+            var dbDiamondData = dbDiamondTask.Result;
+
+            if (data != null)
+            {
+                // TabJewStockMaster column is TotalSettingCharges; sync into SettingCharges for UI parity
+                if (data.SettingCharges == 0 && data.TotalSettingCharges != 0)
+                {
+                    data.SettingCharges = data.TotalSettingCharges;
+                }
+
+                // Resolve saved UseMounting Stock_ID -> real numeric JewCode so Edit can bind/re-fetch mounting details
+                if (!string.IsNullOrWhiteSpace(data.UseMounting)
+                    && string.IsNullOrWhiteSpace(data.UseMountingId)
+                    && !string.Equals(data.UseMounting.Trim(), "Use Mounting", StringComparison.OrdinalIgnoreCase))
+                {
+                    var safeMount = data.UseMounting.Trim().Replace("'", "''");
+                    var mountParam = new Dictionary<string, object>
+                    {
+                        { "@Type", "JewStock" },
+                        { "@Where", $" AND Stock_ID = '{safeMount}' " }
+                    };
+                    var mountRow = await _sqlDataAccess.SelectDataFromSPSingle<JewStockMasterDto>("GetALLMasterList", mountParam, companyId);
+                    if (mountRow != null && mountRow.JewCode > 0)
+                    {
+                        data.UseMountingId = mountRow.JewCode.ToString();
+                    }
+                }
+            }
+
             // Match MVC GetAllmountDetails — only JewStock diamond rows (not setting rows)
-            var dbDiamondData = await _sqlDataAccess.SelectDataFromSP<GetJewDiamond>("GetALLMasterList", diamondParam, companyId);
             var diamondList = dbDiamondData.Select(row => new DiamondDetails
             {
                 StockID = row.DiamondLotNo,

@@ -1637,5 +1637,56 @@ namespace Dia_CoreAPI.DataAccess
                 sql, transaction: _transaction, commandTimeout: CommandTimeoutSeconds).ToList();
         }
 
+        private sealed class LotItemSpecRow
+        {
+            public long ItemCode { get; set; }
+            public string LotNo { get; set; } = "";
+            public string ShapeId { get; set; } = "";
+            public string SizeId { get; set; } = "";
+            public string SieveId { get; set; } = "";
+            public string ColorId { get; set; } = "";
+            public string ClarityId { get; set; } = "";
+        }
+
+        /// <summary>
+        /// Fast direct TabItemMaster lookup inside the active transaction for Jewellery Stock import.
+        /// Replaces repeated GetMaxItemCode + heavy closing-stock view scans per Excel row.
+        /// </summary>
+        public (int ItemCode, Dia_CoreAPI.DTOs.StockAccount.LotNoDataJew? Specs) GetLotItemSpecsByLotNo(string lotNo)
+        {
+            const string sql = @"
+                SELECT TOP 1
+                    ISNULL(ItemCode, 0) AS ItemCode,
+                    ISNULL(LotNo, '') AS LotNo,
+                    ISNULL(ShapeId, '') AS ShapeId,
+                    ISNULL(SizeId, '') AS SizeId,
+                    ISNULL(SieveId, '') AS SieveId,
+                    ISNULL(ColorId, '') AS ColorId,
+                    ISNULL(ClarityId, '') AS ClarityId
+                FROM TabItemMaster
+                WHERE LotNo = @LotNo
+                ORDER BY ItemCode DESC";
+
+            var row = _connection.Query<LotItemSpecRow>(
+                sql,
+                new { LotNo = lotNo },
+                transaction: _transaction,
+                commandTimeout: CommandTimeoutSeconds).FirstOrDefault();
+
+            if (row == null || row.ItemCode <= 0)
+                return (0, null);
+
+            var specs = new Dia_CoreAPI.DTOs.StockAccount.LotNoDataJew
+            {
+                LotNo = row.LotNo ?? "",
+                ShapeId = row.ShapeId ?? "",
+                SizeId = row.SizeId ?? "",
+                SieveId = row.SieveId ?? "",
+                ColorId = row.ColorId ?? "",
+                ClarityId = row.ClarityId ?? ""
+            };
+            return (Convert.ToInt32(row.ItemCode), specs);
+        }
+
     }
 }
