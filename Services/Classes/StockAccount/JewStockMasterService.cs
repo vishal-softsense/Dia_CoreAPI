@@ -138,6 +138,17 @@ namespace Dia_CoreAPI.Services.Classes.StockAccount
                     }
                 }
 
+                // Check if UseMounting is already used by another stock
+                if (!string.IsNullOrWhiteSpace(model.UseMounting)
+                    && !string.Equals(model.UseMounting.Trim(), "Use Mounting", StringComparison.OrdinalIgnoreCase))
+                {
+                    bool isUsed = await _repository.CheckMountingUsedAsync(model.UseMounting.Trim(), companyId, model.JewCode);
+                    if (isUsed)
+                    {
+                        return (false, "This Mounting Lot No is already used in another stock.");
+                    }
+                }
+
                 // Permission check for update
                 int permission = await _repository.CheckUserPermissionAsync(userTypeId, "Jew Stock Master", "edit", companyId);
                 if (permission != 1)
@@ -287,9 +298,9 @@ namespace Dia_CoreAPI.Services.Classes.StockAccount
             return await _repository.GetNextMountingStockIdAsync(designId, companyId);
         }
 
-        public async Task<IEnumerable<BasicDataDto>> GetMountingStockDropdownAsync(string category, string actionType, string companyId)
+        public async Task<IEnumerable<BasicDataDto>> GetMountingStockDropdownAsync(string category, string actionType, string companyId, string? currentMounting = null)
         {
-            return await _repository.GetMountingStockDropdownAsync(category, actionType, companyId);
+            return await _repository.GetMountingStockDropdownAsync(category, actionType, companyId, currentMounting);
         }
 
         public async Task<IEnumerable<BasicDataDto>> GetAllLotNoListAllAsync(string searchby, string stoneType, string companyId)
@@ -312,6 +323,13 @@ namespace Dia_CoreAPI.Services.Classes.StockAccount
         public async Task ApplyDriveShareLinksAsync(JewStockMasterDto dto, string companyId)
         {
             if (dto == null) return;
+            // Fast path: skip SettingMaster query & Drive lookups when no media paths are stored
+            if (string.IsNullOrWhiteSpace(dto.ImagePath) && string.IsNullOrWhiteSpace(dto.VideoPath))
+            {
+                dto.ImageDriveLinks = new List<string>();
+                dto.VideoDriveLinks = new List<string>();
+                return;
+            }
             try
             {
                 var settings = await GetJewSettingValueAsync(companyId);

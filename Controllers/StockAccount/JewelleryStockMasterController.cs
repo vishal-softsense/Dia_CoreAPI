@@ -330,8 +330,9 @@ namespace Dia_CoreAPI.Controllers.StockAccount
         {
             try
             {
+                var companyId = GetCompanyId();
                 int permission =
-                    await _service.CheckUserPermissionAsync(GetUserTypeId(), "Jew Stock Master", "edit", GetCompanyId());
+                    await _service.CheckUserPermissionAsync(GetUserTypeId(), "Jew Stock Master", "edit", companyId);
 
                 if (permission != 1)
                 {
@@ -342,9 +343,41 @@ namespace Dia_CoreAPI.Controllers.StockAccount
                     });
                 }
 
-                var result = await _service.GetAddMountingStockDataAsync(GetCompanyId());
-                (JewStockMasterDto? stockData, List<DiamondDetails> diamondList) =
-                    await _service.GetAllMountingDetailsAsync(id, GetCompanyId());
+                var dropdownsTask = _service.GetAddMountingStockDataAsync(companyId);
+                var detailsTask = _service.GetAllMountingDetailsAsync(id, companyId);
+
+                await Task.WhenAll(dropdownsTask, detailsTask);
+
+                var result = dropdownsTask.Result;
+                (JewStockMasterDto? stockData, List<DiamondDetails> diamondList) = detailsTask.Result;
+
+                // Preload PurityOptions and MountingOptions in parallel so Edit hydrates in a single round-trip
+                Task<IEnumerable<GetJewPurityDto>>? purityTask = null;
+                if (!string.IsNullOrWhiteSpace(stockData?.MetalType))
+                {
+                    purityTask = _service.GetJewPurityAsync(companyId, stockData.MetalType);
+                }
+
+                Task<IEnumerable<BasicDataDto>>? mountingTask = null;
+                var mountCategory = stockData?.MountCategory?.Trim();
+                if (string.Equals(mountCategory, "Finished Jewellery", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(mountCategory, "Semi Jewellery", StringComparison.OrdinalIgnoreCase))
+                {
+                    mountingTask = _service.GetMountingStockDropdownAsync(mountCategory!, "edit", companyId, stockData?.UseMounting);
+                }
+
+                if (purityTask != null && mountingTask != null)
+                {
+                    await Task.WhenAll(purityTask, mountingTask);
+                }
+                else if (purityTask != null)
+                {
+                    await purityTask;
+                }
+                else if (mountingTask != null)
+                {
+                    await mountingTask;
+                }
 
                 return Ok(new
                 {
@@ -353,7 +386,9 @@ namespace Dia_CoreAPI.Controllers.StockAccount
                     {
                         Dropdowns = result,
                         StockData = stockData,
-                        DiamondList = diamondList
+                        DiamondList = diamondList,
+                        PurityOptions = purityTask?.Result ?? Enumerable.Empty<GetJewPurityDto>(),
+                        MountingOptions = mountingTask?.Result ?? Enumerable.Empty<BasicDataDto>()
                     }
                 });
             }
@@ -421,11 +456,11 @@ namespace Dia_CoreAPI.Controllers.StockAccount
         }
 
         [HttpGet("mounting-stock-dropdown")]
-        public async Task<IActionResult> GetMountingStockDropdown([FromQuery] string category, [FromQuery] string actionType = "")
+        public async Task<IActionResult> GetMountingStockDropdown([FromQuery] string category, [FromQuery] string actionType = "", [FromQuery] string? useMounting = null)
         {
             try
             {
-                var result = await _service.GetMountingStockDropdownAsync(category, actionType, GetCompanyId());
+                var result = await _service.GetMountingStockDropdownAsync(category, actionType, GetCompanyId(), useMounting);
 
                 return Ok(new
                 {

@@ -25,11 +25,11 @@ namespace Dia_CoreAPI.Repositories.Interfaces.StockAccount
         // Mounting-specific methods
         Task<JewStockMasterDto?> GetMountingStockByIdAsync(int id, string companyId);
         Task<bool> CheckStockIdExistsAsync(string stockId, string companyId, int? excludeId = null);
-        Task<bool> CheckMountingUsedAsync(string mountingId, string companyId);
+        Task<bool> CheckMountingUsedAsync(string mountingId, string companyId, int? excludeJewCode = null);
         Task<bool> SaveMountingStockAsync(JewStockMasterDto model, List<DiamondDetails> diamond, List<SettingDetails> setting, string actionType, string companyId);
         Task<bool> DeleteMountingStockMasterAsync(int id, string companyId);
         Task<string> GetNextMountingStockIdAsync(string designId, string companyId);
-        Task<IEnumerable<BasicDataDto>> GetMountingStockDropdownAsync(string category, string actionType, string companyId);
+        Task<IEnumerable<BasicDataDto>> GetMountingStockDropdownAsync(string category, string actionType, string companyId, string? currentMounting = null);
         Task<IEnumerable<BasicDataDto>> GetAllLotNoListAllAsync(string searchby, string stoneType, string companyId);
         Task<(JewStockMasterDto? data, List<DiamondDetails> diamondList)> GetAllMountingDetailsAsync(int id, string companyId);
         Task<int> GetMaxStockCodeAsync(string companyId);

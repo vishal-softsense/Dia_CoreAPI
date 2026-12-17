@@ -29,6 +29,7 @@ namespace Dia_CoreAPI.DTOs.StockAccount
         public float MakingRate { get; set; }
         public float MakingCharges { get; set; }
         public float SettingCharges { get; set; }
+        public float TotalSettingCharges { get; set; }
         public float HandlingChargesPerCarat { get; set; }
         public float HandlingCarat { get; set; }
         public float TotalHandlingCharges { get; set; }
