@@ -5,8 +5,8 @@ namespace Dia_CoreAPI.DTOs
 {
     public class MixPurchaseReportFilterDTO
     {
-        public DateTime? FromDate { get; set; }
-        public DateTime? ToDate { get; set; }
+        public string? FromDate { get; set; }
+        public string? ToDate { get; set; }
         public string? Currency { get; set; }
         public string? InvNo { get; set; }
         public string? Type { get; set; }

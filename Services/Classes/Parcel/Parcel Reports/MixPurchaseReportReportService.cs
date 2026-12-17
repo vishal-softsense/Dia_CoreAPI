@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -61,9 +62,14 @@ namespace Dia_CoreAPI.Services.Classes.Parcel.Parcel_Reports
             {
                 if (filter == null) return string.Empty;
 
-                if (filter.FromDate.HasValue && filter.ToDate.HasValue)
+                if (TryParseFilterDate(filter.FromDate, out var parsedFrom))
                 {
-                    sb.Append($" AND Date BETWEEN ''{filter.FromDate.Value:yyyy-MM-dd}'' And ''{filter.ToDate.Value:yyyy-MM-dd}''");
+                    sb.Append($" AND CAST(Date AS DATE) >= ''{parsedFrom:yyyyMMdd}''");
+                }
+
+                if (TryParseFilterDate(filter.ToDate, out var parsedTo))
+                {
+                    sb.Append($" AND CAST(Date AS DATE) <= ''{parsedTo:yyyyMMdd}''");
                 }
 
                 if (!string.IsNullOrWhiteSpace(filter.Currency))
@@ -106,6 +112,38 @@ namespace Dia_CoreAPI.Services.Classes.Parcel.Parcel_Reports
             }
 
             return sb.ToString();
+        }
+
+        private static bool TryParseFilterDate(string? raw, out DateTime parsed)
+        {
+            parsed = default;
+            if (string.IsNullOrWhiteSpace(raw)) return false;
+
+            string text = raw.Trim();
+            string[] formats =
+            {
+                "yyyy-MM-dd",
+                "yyyyMMdd",
+                "dd-MM-yyyy",
+                "dd/MM/yyyy",
+                "dd-MMM-yyyy",
+                "MM-dd-yyyy",
+                "MM/dd/yyyy",
+                "yyyy-MM-ddTHH:mm:ss",
+                "yyyy-MM-ddTHH:mm:ss.fffZ"
+            };
+
+            return DateTime.TryParseExact(
+                       text,
+                       formats,
+                       CultureInfo.InvariantCulture,
+                       DateTimeStyles.AllowWhiteSpaces | DateTimeStyles.AssumeLocal,
+                       out parsed)
+                   || DateTime.TryParse(
+                       text,
+                       CultureInfo.InvariantCulture,
+                       DateTimeStyles.AllowWhiteSpaces | DateTimeStyles.AssumeLocal,
+                       out parsed);
         }
 
         private static void AppendInClause(StringBuilder sb, List<string>? values, string column)

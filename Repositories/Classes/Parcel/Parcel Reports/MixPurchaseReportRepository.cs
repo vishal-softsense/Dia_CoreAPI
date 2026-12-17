@@ -86,7 +86,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Reports
             return new MixPurchaseReportResultDTO
             {
                 Code = GetString(row, "Code", "code"),
-                ConDATE = GetString(row, "Date", "date", "ConDATE", "conDATE"),
+                ConDATE = GetDateString(row, "ConDATE", "conDATE", "Date", "date"),
                 Invno = GetString(row, "InvNo", "invNo", "Invno"),
                 BillNo = GetString(row, "BillNo", "billNo"),
                 Party = GetString(row, "Party", "party"),
@@ -128,6 +128,15 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Reports
                 }
             }
             return null;
+        }
+
+        private static string? GetDateString(dynamic row, params string[] keys)
+        {
+            var v = GetRawValue(row, keys);
+            if (v == null) return null;
+            if (v is DateTime dt) return dt.ToString("dd-MMM-yyyy", CultureInfo.InvariantCulture);
+            if (v is DateTimeOffset dto) return dto.ToString("dd-MMM-yyyy", CultureInfo.InvariantCulture);
+            return v.ToString();
         }
 
         private static string? GetString(dynamic row, params string[] keys)

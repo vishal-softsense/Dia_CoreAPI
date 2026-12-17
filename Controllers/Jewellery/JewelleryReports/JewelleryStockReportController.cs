@@ -71,6 +71,21 @@ namespace Dia_CoreAPI.Controllers.Jewellery.JewelleryReports
             }
         }
 
+        [HttpPost("lot-nos")]
+        public async Task<IActionResult> GetLotNos([FromBody] JewelleryStockIdsRequestDto request)
+        {
+            try
+            {
+                var companyId = GetCompanyId();
+                var data = await _service.GetLotNosAsync(request?.SearchText ?? "", companyId);
+                return Ok(data);
+            }
+            catch (Exception ex)
+            {
+                return BadRequest(new { Success = false, Message = ex.Message });
+            }
+        }
+
         [HttpGet("email-settings")]
         public async Task<IActionResult> GetEmailSettings()
         {

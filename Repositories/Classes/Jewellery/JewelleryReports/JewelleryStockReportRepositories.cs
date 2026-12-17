@@ -207,7 +207,23 @@ namespace Dia_CoreAPI.Repositories.Classes.Jewellery.JewelleryReports
                 }
             }
 
-            string lotno = filter.JewLotNo ?? "";
+            string lotno = "";
+            if (!string.IsNullOrWhiteSpace(filter.JewLotNo))
+            {
+                var lotTokens = filter.JewLotNo
+                    .Replace("\r\n", "\n")
+                    .Split(new[] { '\n', ',' }, StringSplitOptions.RemoveEmptyEntries)
+                    .Select(x => x.Trim())
+                    .Where(x => x.Length > 0)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                if (lotTokens.Count > 0)
+                {
+                    string lotIn = string.Join(",", lotTokens.Select(l => $"''{l.Replace("'", "''")}''"));
+                    where += $" AND JewCode IN ( SELECT D.JewCode FROM TabJewStockDiamondDetails D WHERE LTRIM(RTRIM(D.DiamondLotNo)) IN ({lotIn}) )";
+                }
+            }
             string shape = "";
             string size = "";
             string color = "";
@@ -296,6 +312,49 @@ namespace Dia_CoreAPI.Repositories.Classes.Jewellery.JewelleryReports
             }
 
             string sql = $@" EXEC [GetJewStockDropdown] @strWhere = '{strWhere}' ";
+            return await _db.SelectRawSql<BasicDataDto>(sql, companyId);
+        }
+
+        public async Task<IEnumerable<BasicDataDto>> GetLotNosAsync(string searchText, string companyId)
+        {
+            var conditions = new List<string>
+            {
+                "ISNULL(LTRIM(RTRIM(D.DiamondLotNo)), '') <> ''"
+            };
+
+            if (!string.IsNullOrWhiteSpace(searchText))
+            {
+                var tokens = searchText
+                    .Replace("\r\n", "\n")
+                    .Split(new[] { '\n', ',' }, StringSplitOptions.RemoveEmptyEntries)
+                    .Select(x => x.Trim())
+                    .Where(x => x.Length > 0)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                if (tokens.Count == 1)
+                {
+                    string safeToken = tokens[0].Replace("'", "''");
+                    conditions.Add($"LTRIM(RTRIM(D.DiamondLotNo)) LIKE '%{safeToken}%'");
+                }
+                else if (tokens.Count > 1)
+                {
+                    string tokenIn = string.Join(",", tokens.Select(t => $"'{t.Replace("'", "''")}'"));
+                    conditions.Add($"LTRIM(RTRIM(D.DiamondLotNo)) IN ({tokenIn})");
+                }
+            }
+
+            string whereSql = string.Join(" AND ", conditions);
+            string sql = $@"
+                SELECT DISTINCT
+                    LTRIM(RTRIM(D.DiamondLotNo)) AS [ID],
+                    LTRIM(RTRIM(D.DiamondLotNo)) AS [Name],
+                    LTRIM(RTRIM(D.DiamondLotNo)) AS [TextName]
+                FROM TabJewStockDiamondDetails D
+                INNER JOIN TabJewStockMaster J ON J.JewCode = D.JewCode
+                WHERE {whereSql}
+                ORDER BY [Name] ASC";
+
             return await _db.SelectRawSql<BasicDataDto>(sql, companyId);
         }
 
