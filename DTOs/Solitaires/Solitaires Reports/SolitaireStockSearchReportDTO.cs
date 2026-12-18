@@ -10,7 +10,7 @@ namespace Dia_CoreAPI.DTOs.Solitaires.Solitaires_Reports
         public string? HoldUnHold { get; set; }
         public string? StoneTypes { get; set; }
         public string? Status { get; set; }
-        public bool HideLabWeightDiff { get; set; }
+        public bool HideLabWeightDiff { get; set; } = true;
         public float BackPer { get; set; }
         public float BackPlusMinus { get; set; }
         public float RatePer { get; set; }
