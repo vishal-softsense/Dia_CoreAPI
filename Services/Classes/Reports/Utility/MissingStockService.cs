@@ -36,6 +36,22 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
             return await _repository.GetMissingStockDataAsync(stockType, where, companyId);
         }
 
+        private static List<string> ParseLotTerms(string lotNo)
+        {
+            if (string.IsNullOrWhiteSpace(lotNo))
+                return new List<string>();
+
+            return lotNo
+                .Split(new[] { '\r', '\n', ',' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(x => x.Trim())
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+
+        private static string EscapeSqlLiteral(string value) =>
+            value.Replace("'", "''");
+
         private static string BuildWhere(MissingStockFilterDto? filter)
         {
             var conditions = new List<string>();
@@ -55,55 +71,47 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
             if (!string.IsNullOrEmpty(status) && status != "All")
             {
                 if (status == "OnHand")
-                    conditions.Add("onhand>0.01 And CurStatus in (''S'')");
+                    conditions.Add("onhand>0.01 And CurStatus in ('S')");
                 else if (status == "OnMemo")
-                    conditions.Add("CurStatus in (''M'',''I'',''L'',''PS'')");
+                    conditions.Add("CurStatus in ('M','I','L','PS')");
                 else if (status == "OnHand&Int.Memo")
-                    conditions.Add("CurStatus in (''S'',''I'')");
+                    conditions.Add("CurStatus in ('S','I')");
                 else if (status == "OnHand + Memo In")
-                    conditions.Add("CurStatus in (''S'',''MI'')");
+                    conditions.Add("CurStatus in ('S','MI')");
                 else if (status == "OnHand + Party Hold")
-                    conditions.Add("onhand>0.01 And CurStatus in (''S'',''PH'')");
+                    conditions.Add("onhand>0.01 And CurStatus in ('S','PH')");
                 else if (status == "Memo In")
-                    conditions.Add("CurStatus in (''MI'')");
+                    conditions.Add("CurStatus in ('MI')");
                 else if (status == "Party Hold")
-                    conditions.Add("CurStatus in (''PH'')");
+                    conditions.Add("CurStatus in ('PH')");
                 else if (status == "All - Party Hold")
-                    conditions.Add("CurStatus not in (''PH'')");
+                    conditions.Add("CurStatus not in ('PH')");
             }
 
-            if (filters == "LotNo" && !string.IsNullOrWhiteSpace(lotNo))
+            var lotTerms = ParseLotTerms(lotNo);
+
+            if (filters == "LotNo" && lotTerms.Count > 0)
             {
-                var lots = lotNo
-                    .Replace("\r\n", "\n")
-                    .Split('\n')
-                    .Select(x => x.Trim())
-                    .Where(x => !string.IsNullOrWhiteSpace(x));
-
-                string strTmpNewLine = string.Join("'',''", lots);
-                conditions.Add("(LotNo IN (''" + strTmpNewLine + "''))");
+                string inList = string.Join("','", lotTerms.Select(EscapeSqlLiteral));
+                conditions.Add($"(LotNo IN ('{inList}'))");
             }
-            else if (filters == "LotNo Not" && !string.IsNullOrWhiteSpace(lotNo))
+            else if (filters == "LotNo Not" && lotTerms.Count > 0)
             {
-                string strTmpNewLine = string.Join("'',''",
-                    lotNo
-                        .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
-                        .Select(x => x.Trim())
-                        .Where(x => !string.IsNullOrWhiteSpace(x)));
-
-                conditions.Add("(LotNo NOT IN (''" + strTmpNewLine + "''))");
+                string notInList = string.Join("','", lotTerms.Select(EscapeSqlLiteral));
+                conditions.Add($"(LotNo NOT IN ('{notInList}'))");
             }
-            else if (filters == "LotNo Like" && !string.IsNullOrWhiteSpace(lotNo))
+            else if (filters == "LotNo Like" && lotTerms.Count > 0)
             {
-                string strTmpNewLine = string.Join("'',''",
-                    lotNo
-                        .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
-                        .Select(x => x.Trim())
-                        .Where(x => !string.IsNullOrWhiteSpace(x)));
-
-                conditions.Add("(LotNo Like (''" + strTmpNewLine + "%''))");
+                // Match searched sequence anywhere (initials, middle, or closings) unless explicit '%' wildcard is provided.
+                var likeClauses = lotTerms.Select(term =>
+                {
+                    string escaped = EscapeSqlLiteral(term);
+                    string pattern = term.Contains('%') ? escaped : $"%{escaped}%";
+                    return $"LotNo LIKE '{pattern}'";
+                });
+                conditions.Add("(" + string.Join(" OR ", likeClauses) + ")");
             }
-            else if (filters == "LotNo")
+            else if (filters == "LotNo" || filters == "LotNo Like")
             {
                 conditions.Add("(1=0)");
             }
@@ -112,20 +120,14 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
             {
                 // No extra where — JS categorises by CurStatus
             }
-            else if (filters == "LotNo Not" || filters == "LotNo Like")
-            {
-                if (stoneTypes == "Jewellery")
-                    conditions.Add("(totcarats  + memoIn > 0.05 OR OnHandCarats > 0.05) And CurStatus in (''S'',''MI'')");
-                else
-                    conditions.Add("(totcarats  + memoIn > 0.05 OR OnHandCarats > 0.05)  And NotShow = 0 And CurStatus in (''S'',''MI'')");
-            }
             else if (stoneTypes == "Single" || stoneTypes == "Parcel")
             {
-                conditions.Add("(totcarats  + memoIn > 0.05 OR OnHandCarats > 0.05)  And NotShow = 0 And CurStatus in (''S'',''MI'')");
+                conditions.Add("(totcarats + memoIn > 0.05 OR OnHandCarats > 0.05) And NotShow = 0 And CurStatus in ('S','MI')");
             }
             else
             {
-                conditions.Add("(totcarats + memoIn > 0.05 OR OnHandCarats > 0.05) And CurStatus in (''S'',''MI'')");
+                // ViewJewelleryStockReportDateWise (used by Jewellery and All) does not expose a NotShow column.
+                conditions.Add("(totcarats + memoIn > 0.05 OR OnHandCarats > 0.05) And CurStatus in ('S','MI')");
             }
 
             return string.Join(" And ", conditions);

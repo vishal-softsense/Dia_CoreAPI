@@ -58,4 +58,4 @@ namespace Dia_CoreAPI.DTOs
         public string? ClarityId { get; set; }
         public string? SieveId { get; set; }
     }
-}
+}   

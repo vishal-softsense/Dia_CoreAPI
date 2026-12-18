@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Dia_CoreAPI.DataAccess;
@@ -54,8 +54,15 @@ namespace Dia_CoreAPI.Repositories.Classes.Reports.Utility
             string where,
             string companyId)
         {
-            var sql = @"EXEC [Sp_MissingStock] @StockType = '" + stockType + "', @Where = '" + where + "'";
-            var result = await _db.SelectRawSql<MissingStockReportDto>(sql, companyId);
+            var parameters = new Dictionary<string, object>
+            {
+                { "@StockType", stockType ?? "All" },
+                { "@Where", where ?? string.Empty }
+            };
+            var result = await _db.SelectDataFromSP<MissingStockReportDto>(
+                "Sp_MissingStock",
+                parameters,
+                companyId);
             return result.ToList();
         }
     }
