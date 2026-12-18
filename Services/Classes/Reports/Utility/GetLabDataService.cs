@@ -149,11 +149,15 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                 return new GetLabDataResult(true, new List<GiaDataDto>());
 
             string query = LoadGiaGraphqlQuery();
-            string giaKey = await _repository.GetSettingValueAsync("GIADATAKEY", companyId) ?? string.Empty;
+            string giaKey = (await _repository.GetSettingValueAsync("GIADATAKEY", companyId) ?? string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(giaKey) || giaKey == "-")
+                return new GetLabDataResult(false, "GIADATAKEY is not configured in Setting Master.");
+
             string url = _configuration["GetLabData:GiaApiUrl"] ?? DefaultGiaUrl;
 
             var client = _httpClientFactory.CreateClient();
             var purExcel = new List<GiaDataDto>();
+            string? lastError = null;
             int srNo = 1;
 
             foreach (var certificateNo in certs)
@@ -169,16 +173,25 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                 try
                 {
                     using var httpRequest = new HttpRequestMessage(HttpMethod.Post, url);
-                    if (!string.IsNullOrWhiteSpace(giaKey))
-                        httpRequest.Headers.TryAddWithoutValidation("Authorization", giaKey);
+                    httpRequest.Headers.TryAddWithoutValidation("Authorization", giaKey);
                     httpRequest.Content = new StringContent(json, Encoding.UTF8, "application/json");
 
                     using var response = await client.SendAsync(httpRequest);
                     responseD = await response.Content.ReadAsStringAsync();
+
+                    if (!response.IsSuccessStatusCode)
+                    {
+                        lastError = response.StatusCode == System.Net.HttpStatusCode.Unauthorized
+                            || response.StatusCode == System.Net.HttpStatusCode.Forbidden
+                            ? $"GIA API authorization failed ({(int)response.StatusCode} {response.ReasonPhrase}). Please check GIADATAKEY in Setting Master."
+                            : $"GIA API request failed ({(int)response.StatusCode} {response.ReasonPhrase}).";
+                        continue;
+                    }
                 }
                 catch (Exception ex)
                 {
-                    responseD = ex.ToString();
+                    lastError = $"GIA API connection error: {ex.Message}";
+                    continue;
                 }
 
                 JObject? responseData;
@@ -188,21 +201,39 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                 }
                 catch
                 {
+                    lastError = "Invalid response received from GIA API.";
                     continue;
                 }
 
                 var getReport = responseData.SelectToken("data.getReport");
                 if (getReport == null || getReport.Type == JTokenType.Null)
+                {
+                    var gqlError = TokenStr(responseData, "errors[0].message");
+                    if (!string.IsNullOrWhiteSpace(gqlError))
+                        lastError = $"GIA API error: {gqlError}";
                     continue;
+                }
 
                 var shapeCode = TokenStr(responseData, "data.getReport.results.data.shape.shape_code");
-                string lengthOrMin = shapeCode == "RBC"
-                    ? TokenStr(responseData, "data.getReport.results.data.measurements.min_diam")
-                    : TokenStr(responseData, "data.getReport.results.data.measurements.length");
+                string minDiam = TokenStr(responseData, "data.getReport.results.data.measurements.min_diam");
+                string maxDiam = TokenStr(responseData, "data.getReport.results.data.measurements.max_diam");
+                string length = TokenStr(responseData, "data.getReport.results.data.measurements.length");
+                string width = TokenStr(responseData, "data.getReport.results.data.measurements.width");
+                string depth = TokenStr(responseData, "data.getReport.results.data.measurements.depth");
+
+                string measL = shapeCode == "RBC"
+                    ? (!string.IsNullOrWhiteSpace(minDiam) ? minDiam : length)
+                    : (!string.IsNullOrWhiteSpace(length) ? length : minDiam);
+                string measW = shapeCode == "RBC"
+                    ? (!string.IsNullOrWhiteSpace(maxDiam) ? maxDiam : width)
+                    : (!string.IsNullOrWhiteSpace(width) ? width : maxDiam);
 
                 var colorGrade = TokenStr(responseData, "data.getReport.results.color_grade");
                 lotByCert.TryGetValue(certificateNo, out var lotNo);
                 var graphqlLot = TokenStr(responseData, "data.getReport.results.lotno");
+                var culetCode = TokenStr(responseData, "data.getReport.results.data.culet.culet_code");
+                if (string.IsNullOrWhiteSpace(culetCode))
+                    culetCode = TokenStr(responseData, "data.getReport.results.culet.culet_code");
 
                 purExcel.Add(new GiaDataDto
                 {
@@ -219,9 +250,9 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                     cut_grade = TokenStr(responseData, "data.getReport.results.cut_grade"),
                     polish = TokenStr(responseData, "data.getReport.results.polish"),
                     symmetry = TokenStr(responseData, "data.getReport.results.symmetry"),
-                    L = lengthOrMin,
-                    W = lengthOrMin,
-                    D = TokenStr(responseData, "data.getReport.results.data.measurements.depth"),
+                    L = measL,
+                    W = measW,
+                    D = depth,
                     fluorescence = TokenStr(responseData, "data.getReport.results.fluorescence"),
                     clarity_characteristics = TokenStr(responseData, "data.getReport.results.clarity_characteristics"),
                     inscriptions = TokenStr(responseData, "data.getReport.results.inscriptions"),
@@ -234,7 +265,7 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                     star_length = TokenStr(responseData, "data.getReport.results.proportions.star_length"),
                     lower_half = TokenStr(responseData, "data.getReport.results.proportions.lower_half"),
                     girdle = TokenStr(responseData, "data.getReport.results.proportions.girdle"),
-                    culet = TokenStr(responseData, "data.getReport.results.culet.culet_code"),
+                    culet = culetCode,
                     color_origin = TokenStr(responseData, "data.getReport.results.color_origin"),
                     color_distribution = TokenStr(responseData, "data.getReport.results.color_distribution"),
                     country_of_origin = TokenStr(responseData, "data.getReport.results.country_of_origin"),
@@ -244,6 +275,9 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                     Cert = "GIA"
                 });
             }
+
+            if (purExcel.Count == 0 && !string.IsNullOrWhiteSpace(lastError))
+                return new GetLabDataResult(false, lastError);
 
             return new GetLabDataResult(true, purExcel);
         }
@@ -557,47 +591,100 @@ query GetReport($ReportNumber: String!) {
     report_date
     report_type
     results {
-      shape_and_cutting_style
-      measurements
-      carat_weight
-      color_grade
-      clarity_grade
-      cut_grade
-      polish
-      symmetry
-      fluorescence
-      clarity_characteristics
-      inscriptions
-      color_origin
-      color_distribution
-      country_of_origin
-      diamond_type
-      report_comments
-      lotno
-      proportions {
-        depth_pct
-        table_pct
-        crown_angle
-        crown_height
-        pavilion_angle
-        pavilion_depth
-        star_length
-        lower_half
-        girdle
-      }
-      culet {
-        culet_code
-      }
-      data {
-        shape {
-          shape_code
+      ... on DiamondGradingReportResults {
+        shape_and_cutting_style
+        measurements
+        carat_weight
+        color_grade
+        clarity_grade
+        cut_grade
+        polish
+        symmetry
+        fluorescence
+        clarity_characteristics
+        inscriptions
+        color_origin
+        color_distribution
+        country_of_origin
+        diamond_type
+        report_comments
+        proportions {
+          depth_pct
+          table_pct
+          crown_angle
+          crown_height
+          pavilion_angle
+          pavilion_depth
+          star_length
+          lower_half
+          girdle
         }
-        measurements {
-          min_diam
-          max_diam
-          length
-          width
-          depth
+        data {
+          shape {
+            shape_code
+          }
+          culet {
+            culet_code
+          }
+          measurements {
+            ... on RoundMeasurements {
+              min_diam
+              max_diam
+              depth
+            }
+            ... on FancyMeasurements {
+              length
+              width
+              depth
+            }
+          }
+        }
+      }
+      ... on LabGrownDiamondGradingReportResults {
+        shape_and_cutting_style
+        measurements
+        carat_weight
+        color_grade
+        clarity_grade
+        cut_grade
+        polish
+        symmetry
+        fluorescence
+        clarity_characteristics
+        inscriptions
+        color_origin
+        color_distribution
+        report_comments
+        proportions {
+          depth_pct
+          table_pct
+          crown_angle
+          crown_height
+          pavilion_angle
+          pavilion_depth
+          star_length
+          lower_half
+          girdle
+        }
+        data {
+          shape {
+            shape_code
+          }
+          culet {
+            culet_code
+          }
+          measurements {
+            ... on RoundMeasurements {
+              min_diam
+              max_diam
+              depth
+            }
+            ... on FancyMeasurements {
+              length
+              width
+              depth
+            }
+          }
         }
       }
     }

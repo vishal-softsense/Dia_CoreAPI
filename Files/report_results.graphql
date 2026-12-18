@@ -4,47 +4,100 @@ query GetReport($ReportNumber: String!) {
     report_date
     report_type
     results {
-      shape_and_cutting_style
-      measurements
-      carat_weight
-      color_grade
-      clarity_grade
-      cut_grade
-      polish
-      symmetry
-      fluorescence
-      clarity_characteristics
-      inscriptions
-      color_origin
-      color_distribution
-      country_of_origin
-      diamond_type
-      report_comments
-      lotno
-      proportions {
-        depth_pct
-        table_pct
-        crown_angle
-        crown_height
-        pavilion_angle
-        pavilion_depth
-        star_length
-        lower_half
-        girdle
-      }
-      culet {
-        culet_code
-      }
-      data {
-        shape {
-          shape_code
+      ... on DiamondGradingReportResults {
+        shape_and_cutting_style
+        measurements
+        carat_weight
+        color_grade
+        clarity_grade
+        cut_grade
+        polish
+        symmetry
+        fluorescence
+        clarity_characteristics
+        inscriptions
+        color_origin
+        color_distribution
+        country_of_origin
+        diamond_type
+        report_comments
+        proportions {
+          depth_pct
+          table_pct
+          crown_angle
+          crown_height
+          pavilion_angle
+          pavilion_depth
+          star_length
+          lower_half
+          girdle
         }
-        measurements {
-          min_diam
-          max_diam
-          length
-          width
-          depth
+        data {
+          shape {
+            shape_code
+          }
+          culet {
+            culet_code
+          }
+          measurements {
+            ... on RoundMeasurements {
+              min_diam
+              max_diam
+              depth
+            }
+            ... on FancyMeasurements {
+              length
+              width
+              depth
+            }
+          }
+        }
+      }
+      ... on LabGrownDiamondGradingReportResults {
+        shape_and_cutting_style
+        measurements
+        carat_weight
+        color_grade
+        clarity_grade
+        cut_grade
+        polish
+        symmetry
+        fluorescence
+        clarity_characteristics
+        inscriptions
+        color_origin
+        color_distribution
+        report_comments
+        proportions {
+          depth_pct
+          table_pct
+          crown_angle
+          crown_height
+          pavilion_angle
+          pavilion_depth
+          star_length
+          lower_half
+          girdle
+        }
+        data {
+          shape {
+            shape_code
+          }
+          culet {
+            culet_code
+          }
+          measurements {
+            ... on RoundMeasurements {
+              min_diam
+              max_diam
+              depth
+            }
+            ... on FancyMeasurements {
+              length
+              width
+              depth
+            }
+          }
         }
       }
     }
