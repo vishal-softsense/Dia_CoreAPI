@@ -19,6 +19,30 @@ namespace Dia_CoreAPI.Services.Classes
         private const string FallbackMemoConditions =
             "The diamonds invoiced herein are purchased from legitimate sources, not involved in funding conflict & in compliance with the United Nations resolutions. The seller hereby agrees the assurances are based on personal knowledge and /or written assurances given by the supplier of these diamonds";
 
+        private const string SoftSenseWebsiteUrl = "https://softsense.in/";
+
+        private static void RenderFooterText(IContainer container, string? footerText, float fontSize, string? fontColor = null)
+        {
+            container.Text(t =>
+            {
+                t.DefaultTextStyle(s =>
+                {
+                    var styled = s.FontSize(fontSize);
+                    return string.IsNullOrEmpty(fontColor) ? styled : styled.FontColor(fontColor);
+                });
+
+                var parts = Regex.Split(footerText ?? string.Empty, "(SoftOnCloud)", RegexOptions.IgnoreCase);
+                foreach (var part in parts)
+                {
+                    if (string.IsNullOrEmpty(part)) continue;
+                    if (part.Equals("SoftOnCloud", StringComparison.OrdinalIgnoreCase))
+                        t.Hyperlink(part, SoftSenseWebsiteUrl);
+                    else
+                        t.Span(part);
+                }
+            });
+        }
+
         private static string CollapseKey(string? value) =>
             Regex.Replace((value ?? string.Empty).Trim(), @"[\s_]+", "").ToLowerInvariant();
 
@@ -265,7 +289,7 @@ namespace Dia_CoreAPI.Services.Classes
                     // Copy footer + Signature
                     copy.Item().PaddingTop(6).Row(r =>
                     {
-                        r.RelativeItem(4).AlignMiddle().Text(footerText).FontSize(7f).FontColor(Colors.Grey.Darken1);
+                        RenderFooterText(r.RelativeItem(4).AlignMiddle(), footerText, 7f, Colors.Grey.Darken1);
                         r.RelativeItem(4).AlignRight().AlignMiddle().Text("Signature   ______________________").Bold().FontSize(8.5f);
                     });
 
@@ -523,7 +547,7 @@ namespace Dia_CoreAPI.Services.Classes
 
                         page.Footer().Row(r =>
                         {
-                            r.RelativeItem().AlignLeft().Text(footerText).FontSize(8f);
+                            RenderFooterText(r.RelativeItem().AlignLeft(), footerText, 8f);
                             r.RelativeItem().AlignRight().Text($"{idx + 1}").FontSize(8f);
                         });
                     });
@@ -813,7 +837,7 @@ namespace Dia_CoreAPI.Services.Classes
 
                         page.Footer().Row(r =>
                         {
-                            r.RelativeItem().AlignLeft().Text(footerText).FontSize(8f);
+                            RenderFooterText(r.RelativeItem().AlignLeft(), footerText, 8f);
                             r.RelativeItem().AlignRight().Text($"{idx + 1}").FontSize(8f);
                         });
                     });
@@ -1049,7 +1073,7 @@ namespace Dia_CoreAPI.Services.Classes
 
                         page.Footer().Row(r =>
                         {
-                            r.RelativeItem().AlignLeft().Text(footerText).FontSize(8f);
+                            RenderFooterText(r.RelativeItem().AlignLeft(), footerText, 8f);
                             r.RelativeItem().AlignRight().Text($"{idx + 1} / {pages.Count}").FontSize(8.5f);
                         });
                     });
@@ -1306,7 +1330,7 @@ namespace Dia_CoreAPI.Services.Classes
 
                         page.Footer().Row(r =>
                         {
-                            r.RelativeItem().AlignLeft().Text(footerText).FontSize(8f);
+                            RenderFooterText(r.RelativeItem().AlignLeft(), footerText, 8f);
                             r.RelativeItem().AlignRight().Text($"{idx + 1} / {pages.Count}").FontSize(8f);
                         });
                     });
@@ -1461,7 +1485,7 @@ namespace Dia_CoreAPI.Services.Classes
 
                         page.Footer().Row(r =>
                         {
-                            r.RelativeItem().AlignLeft().Text(footerText).FontSize(8f);
+                            RenderFooterText(r.RelativeItem().AlignLeft(), footerText, 8f);
                             r.RelativeItem().AlignRight().Text($"{idx + 1} / {pages.Count}").FontSize(8f);
                         });
                     });
@@ -2117,7 +2141,7 @@ namespace Dia_CoreAPI.Services.Classes
 
                         page.Footer().Row(r =>
                         {
-                            r.RelativeItem().AlignLeft().Text(footerText).FontSize(7.8f);
+                            RenderFooterText(r.RelativeItem().AlignLeft(), footerText, 7.8f);
                             r.RelativeItem().AlignRight().Text($"{idx + 1}").FontSize(7.8f);
                         });
                     });
@@ -2282,7 +2306,7 @@ namespace Dia_CoreAPI.Services.Classes
 
                     copy.Item().PaddingTop(8).Row(r =>
                     {
-                        r.RelativeItem().AlignCenter().Text(footerText).FontColor("#666666").FontSize(6.8f);
+                        RenderFooterText(r.RelativeItem().AlignCenter(), footerText, 6.8f, "#666666");
                         r.RelativeItem().AlignRight().Text("Signature   _______________________").Bold().FontSize(8f);
                     });
                 });
@@ -2484,7 +2508,7 @@ namespace Dia_CoreAPI.Services.Classes
                             {
                                 col.Item().PaddingTop(24).Row(r =>
                                 {
-                                    r.RelativeItem().AlignCenter().Text(footerText).FontColor("#666666").FontSize(7.5f);
+                                    RenderFooterText(r.RelativeItem().AlignCenter(), footerText, 7.5f, "#666666");
                                     r.RelativeItem().AlignRight().Text("Signature   _______________________").Bold().FontSize(9.5f);
                                 });
                             }
@@ -2922,7 +2946,7 @@ namespace Dia_CoreAPI.Services.Classes
 
                         page.Footer().Row(r =>
                         {
-                            r.RelativeItem().AlignLeft().Text(footerText).FontSize(7.8f);
+                            RenderFooterText(r.RelativeItem().AlignLeft(), footerText, 7.8f);
                             r.RelativeItem().AlignRight().Text($"{idx + 1}").FontSize(7.8f);
                         });
                     });
