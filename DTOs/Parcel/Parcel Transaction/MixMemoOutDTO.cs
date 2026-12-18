@@ -232,6 +232,10 @@ namespace Dia_CoreAPI.DTOs.Parcel.Parcel_Transaction
         public double? GrossWeight { get; set; }
         public double? TotalDiamondCarat { get; set; }
         public string? StockType { get; set; }
+        public byte[]? ImageFullPath { get; set; }
+        public string? ImagePath { get; set; }
+        public string? Status { get; set; }
+        public double SpCarats { get; set; }
         public double PricePerCarat { get; set; }
         public double Amount { get; set; }
         public string? ShapeId { get; set; }

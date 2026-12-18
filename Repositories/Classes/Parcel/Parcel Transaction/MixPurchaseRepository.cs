@@ -846,13 +846,21 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
             var (currency, useStockAmount) = ResolvePrintCurrency(header, stockSymbol, masterSymbol, sCurId);
 
             DateTime? trnDate = GetPrintDictDate(header, "TrnDate");
+            DateTime? roundDate = GetPrintDictDate(header, "RoundDate");
             DateTime? dueDate = GetPrintDictDate(header, "DueDate");
+            double plusMinus = GetPrintDictDouble(header, "PlusMinusAmount");
+            double charges = GetPrintDictDouble(header, "Charges", "FreightCharges") + GetPrintDictDouble(header, "LabCharges") + (plusMinus > 0 ? plusMinus : 0);
+            double discount = GetPrintDictDouble(header, "Discount") + (plusMinus < 0 ? Math.Abs(plusMinus) : 0);
+            double finalAmt = useStockAmount
+                ? GetPrintDictDouble(header, "StockCurrencyFinalAmount", "FinalPayRecAmount", "NetAmount", "TotAmount")
+                : GetPrintDictDouble(header, "MasterCurrencyFinalAmount", "FinalMamount", "FinalAmount", "NetMAmount");
 
             var result = new MixPurchasePrintViewDto
             {
                 InvNo = GetPrintDictString(header, "InvNo"),
                 BillNo = GetPrintDictString(header, "BillNo"),
                 TrnDate = trnDate?.ToString("MM/dd/yyyy"),
+                RoundDate = roundDate?.ToString("MM/dd/yyyy"),
                 DueDays = short.TryParse(GetPrintDictString(header, "DueDays"), out var dd) ? dd : (short)0,
                 DueDate = dueDate?.ToString("MM/dd/yyyy"),
                 Currency = currency,
@@ -862,9 +870,23 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                 AddressLine1 = GetPrintDictString(header, "AddressLine1"),
                 AddressLine2 = GetPrintDictString(header, "AddressLine2"),
                 AddressLine3 = GetPrintDictString(header, "AddressLine3"),
+                ShipVia = GetPrintDictString(header, "ShipVia"),
+                Tracking = GetPrintDictString(header, "Tracking"),
+                SalesPerson = GetPrintDictString(header, "SalesPersons", "SalesPerson"),
+                SalesPersons = GetPrintDictString(header, "SalesPersons", "SalesPerson"),
+                Charges = charges,
+                Discount = discount,
+                FinalAmount = finalAmt,
+                bnm = GetPrintDictString(header, "bnm"),
+                BankAccNo = GetPrintDictString(header, "BankAccNo"),
+                ABARoutingNumber = GetPrintDictString(header, "ABARoutingNumber"),
+                SwiftCode = GetPrintDictString(header, "SwiftCode"),
+                ZelleID = GetPrintDictString(header, "ZelleID"),
+                InvFeesDescription = GetPrintDictString(header, "InvFeesDescription"),
                 Items = new List<MixPurchasePrintItemDto>()
             };
 
+            List<KeyValuePair<string, string?>>? driveSettings = null;
             foreach (var rowObj in rows)
             {
                 if (rowObj is not IDictionary<string, object> row)
@@ -875,13 +897,48 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                 double masterAmt = GetPrintDictDouble(row, "MasterCurrencyAmount");
                 double amount = useStockAmount ? stockAmt : masterAmt;
 
+                string? stockNo = ResolvePrintStockNo(row);
+                string? stockType = GetPrintDictString(row, "StockType", "SubType", "Category");
+                double gw = GetPrintDictDouble(row, "GrossWeight");
+                double tdc = GetPrintDictDouble(row, "TotalDiamondCarat");
+                double netWt = GetPrintDictDouble(row, "NetWeight");
+                bool isJewellery = MixJewelleryPrintHelper.IsJewelleryRow(stockType, gw > 0 ? gw : null, tdc > 0 ? tdc : null);
+
+                byte[]? imgBytes = null;
+                string? imgPath = null;
+                if (isJewellery)
+                {
+                    byte[]? rowBytes = null;
+                    foreach (var kvp in row)
+                    {
+                        if (string.Equals(kvp.Key, "ImageFullPath", StringComparison.OrdinalIgnoreCase) &&
+                            kvp.Value is byte[] b && b.Length > 0)
+                        {
+                            rowBytes = b;
+                            break;
+                        }
+                    }
+                    string? rowImgPath = GetPrintDictString(row, "ImagePath", "AssetImagePath", "Image");
+                    var imgRes = await MixJewelleryPrintHelper.ResolveJewelleryImageAsync(
+                        _sqlDataAccess, companyId, stockNo, rowBytes, rowImgPath, driveSettings);
+                    imgBytes = imgRes.ImageFullPath;
+                    imgPath = imgRes.ImagePath;
+                    driveSettings = imgRes.DriveSettings;
+                }
+
                 result.Items.Add(new MixPurchasePrintItemDto
                 {
                     // MVC MixPurchasePrint_USA Stock # = lotno; jewellery often has Stock_ID / name prefix instead
-                    StockNo = ResolvePrintStockNo(row),
+                    StockNo = stockNo,
                     Description = GetPrintDictString(row, "ItemName"),
                     Qty = (int)GetPrintDictDouble(row, "Pcs"),
                     Weight = GetPrintDictDouble(row, "Carats"),
+                    GrossWeight = isJewellery && gw > 0 ? gw : null,
+                    TotalDiamondCarat = isJewellery && tdc > 0 ? tdc : null,
+                    NetWeight = isJewellery && netWt > 0 ? netWt : null,
+                    StockType = stockType,
+                    ImageFullPath = imgBytes,
+                    ImagePath = imgPath,
                     PricePerCarat = GetPrintDictDouble(row, "Rate"),
                     Amount = amount
                 });

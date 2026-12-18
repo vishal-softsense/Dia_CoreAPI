@@ -489,14 +489,30 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                 SwiftCode = header.SwiftCode,
                 IbanNo = header.IbanNo,
                 ZelleID = header.ZelleID,
+                InvFeesDescription = header.InvFeesDescription,
                 CompnyTaxRegisterNumber = header.CompnyTaxRegisterNumber,
+                Charges = header.FreightCharges + header.LabCharges + (header.PlusMinusAmount > 0 ? header.PlusMinusAmount : 0),
+                Discount = header.PlusMinusAmount < 0 ? Math.Abs(header.PlusMinusAmount) : 0,
                 Items = new List<MixSaleReturnPrintItemDto>()
             };
 
+            List<KeyValuePair<string, string?>>? driveSettings = null;
             foreach (var dr in rows)
             {
-                var lot = dr.LotNo ?? dr.lotno;
+                var lot = dr.LotNo ?? dr.lotno ?? dr.Stock_ID;
                 var itemName = dr.ItemName;
+                bool isJewellery = MixJewelleryPrintHelper.IsJewelleryRow(dr.StockType, dr.GrossWeight, dr.TotalDiamondCarat);
+                byte[]? imgBytes = null;
+                string? imgPath = null;
+                if (isJewellery)
+                {
+                    var imgRes = await MixJewelleryPrintHelper.ResolveJewelleryImageAsync(
+                        _sqlDataAccess, companyId, lot, null, dr.ImagePath, driveSettings);
+                    imgBytes = imgRes.ImageFullPath;
+                    imgPath = imgRes.ImagePath;
+                    driveSettings = imgRes.DriveSettings;
+                }
+
                 result.Items.Add(new MixSaleReturnPrintItemDto
                 {
                     InvNo = header.InvNo,
@@ -508,10 +524,17 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                     Qty = dr.Pcs,
                     Carats = dr.Carats,
                     Weight = dr.Carats,
+                    GrossWeight = isJewellery && dr.GrossWeight is > 0 ? dr.GrossWeight : null,
+                    TotalDiamondCarat = isJewellery && dr.TotalDiamondCarat is > 0 ? dr.TotalDiamondCarat : null,
+                    StockType = dr.StockType,
+                    ImageFullPath = imgBytes,
+                    ImagePath = imgPath,
                     Rate = dr.Rate,
                     PricePerCarat = dr.Rate,
                     MasterCurrencyAmount = dr.MasterCurrencyAmount,
-                    Amount = dr.MasterCurrencyAmount
+                    Amount = isJewellery && dr.Amount != 0
+                        ? dr.Amount
+                        : (dr.MasterCurrencyAmount != 0 ? dr.MasterCurrencyAmount : dr.Amount)
                 });
             }
 
@@ -1344,13 +1367,22 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
             public string? SwiftCode { get; set; }
             public string? IbanNo { get; set; }
             public string? ZelleID { get; set; }
+            public string? InvFeesDescription { get; set; }
             public string? CompnyTaxRegisterNumber { get; set; }
+            public double FreightCharges { get; set; }
+            public double LabCharges { get; set; }
             public string? LotNo { get; set; }
             public string? lotno { get; set; }
+            public string? Stock_ID { get; set; }
             public string? ItemName { get; set; }
             public int Pcs { get; set; }
             public double Carats { get; set; }
+            public double? GrossWeight { get; set; }
+            public double? TotalDiamondCarat { get; set; }
+            public string? StockType { get; set; }
+            public string? ImagePath { get; set; }
             public double Rate { get; set; }
+            public double Amount { get; set; }
             public double MasterCurrencyAmount { get; set; }
         }
 

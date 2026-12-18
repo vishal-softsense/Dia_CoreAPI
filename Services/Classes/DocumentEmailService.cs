@@ -161,7 +161,6 @@ WHERE ISNULL(Active, 1) = 1
                   'ParcelCaratFormat', 'SolitaireCaratFormat', 'CaratFormatNew',
                   'DecimalinInvoiceAmount', 'DEFAULT MIX MEMO PRINT FORMAT', 'DEFAULT MEMO PRINT FORMAT PARCEL',
                   'DEFAULT MIX SALE PRINT FORMAT',
-                  'DEFAULT SALE INVOICE  PRINT FORMAT PARCEL', 'DEFAULT SALE INVOICE PRINT FORMAT PARCEL')
                   'DEFAULT SALE INVOICE  PRINT FORMAT PARCEL', 'DEFAULT SALE INVOICE PRINT FORMAT PARCEL',
                   'DEFAULT MEMO PRINT FORMAT SOLITAIRE',
                   'DEFAULT SALE INVOICE  PRINT FORMAT SOLITAIRE', 'DEFAULT SALE INVOICE PRINT FORMAT SOLITAIRE')
@@ -391,6 +390,7 @@ ORDER BY
                         Path.Combine(_env.ContentRootPath, relative),
                         Path.Combine(_env.ContentRootPath, "wwwroot", relative),
                         Path.Combine(_env.ContentRootPath, "CRreport", "logos", Path.GetFileName(relative)),
+                        Path.Combine(_env.ContentRootPath, "wwwroot", "CRreport", "logos", Path.GetFileName(relative)),
                         Path.Combine(_env.ContentRootPath, "wwwroot", "Upload", Path.GetFileName(relative))
                     };
 
