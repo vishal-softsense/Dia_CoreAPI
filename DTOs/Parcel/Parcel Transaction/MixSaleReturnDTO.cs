@@ -275,7 +275,13 @@ namespace Dia_CoreAPI.DTOs.Parcel.Parcel_Transaction
         public string? SwiftCode { get; set; }
         public string? IbanNo { get; set; }
         public string? ZelleID { get; set; }
+        public string? InvFeesDescription { get; set; }
         public string? CompnyTaxRegisterNumber { get; set; }
+        public string? Currency { get; set; }
+        public string? StockSymbol { get; set; }
+        public string? MasterSymbol { get; set; }
+        public double Charges { get; set; }
+        public double Discount { get; set; }
         public List<MixSaleReturnPrintItemDto> Items { get; set; } = new();
     }
 
@@ -290,6 +296,11 @@ namespace Dia_CoreAPI.DTOs.Parcel.Parcel_Transaction
         public int Qty { get; set; }
         public double Carats { get; set; }
         public double Weight { get; set; }
+        public double? GrossWeight { get; set; }
+        public double? TotalDiamondCarat { get; set; }
+        public string? StockType { get; set; }
+        public byte[]? ImageFullPath { get; set; }
+        public string? ImagePath { get; set; }
         public double Rate { get; set; }
         public double PricePerCarat { get; set; }
         public double MasterCurrencyAmount { get; set; }

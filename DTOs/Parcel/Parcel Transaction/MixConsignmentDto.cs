@@ -367,6 +367,11 @@ namespace Dia_CoreAPI.DTOs.Parcel.Parcel_Transaction
         public string? Description { get; set; }
         public int Qty { get; set; }
         public double Weight { get; set; }
+        public double? GrossWeight { get; set; }
+        public double? TotalDiamondCarat { get; set; }
+        public string? StockType { get; set; }
+        public byte[]? ImageFullPath { get; set; }
+        public string? ImagePath { get; set; }
         public double PricePerCarat { get; set; }
         public double Amount { get; set; }
         /// <summary>MVC ParcelConsignmentPending / GetParcelConsignmentReportData</summary>
@@ -389,6 +394,12 @@ namespace Dia_CoreAPI.DTOs.Parcel.Parcel_Transaction
         public string? Tracking { get; set; }
         public string? SalesPerson { get; set; }
         public string? SalesPersons { get; set; }
+        public string? Currency { get; set; }
+        public string? StockSymbol { get; set; }
+        public string? MasterSymbol { get; set; }
+        public double Charges { get; set; }
+        public double Discount { get; set; }
+        public double FinalAmount { get; set; }
         public List<MixConsignmentPrintItemDto> Items { get; set; } = new();
     }
 

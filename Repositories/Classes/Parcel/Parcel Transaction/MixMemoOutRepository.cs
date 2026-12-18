@@ -570,18 +570,35 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
 
             await PopulatePartyCityStateZipAsync(result, header.PartyCode, companyId);
 
+            List<KeyValuePair<string, string?>>? driveSettings = null;
             foreach (var dr in rows)
             {
-                bool isJewellery = IsJewelleryStockType(dr.StockType);
+                bool isJewellery = MixJewelleryPrintHelper.IsJewelleryRow(dr.StockType, dr.GrossWeight, dr.TotalDiamondCarat);
+                var stockNo = dr.LotNo ?? dr.lotno ?? dr.Stock_ID;
+                byte[]? imgBytes = null;
+                string? imgPath = null;
+                if (isJewellery)
+                {
+                    var imgRes = await MixJewelleryPrintHelper.ResolveJewelleryImageAsync(
+                        _sqlDataAccess, companyId, stockNo, null, dr.ImagePath, driveSettings);
+                    imgBytes = imgRes.ImageFullPath;
+                    imgPath = imgRes.ImagePath;
+                    driveSettings = imgRes.DriveSettings;
+                }
+
                 result.Items.Add(new MixMemoOutPrintItemDto
                 {
-                    StockNo = dr.LotNo ?? dr.lotno,
+                    StockNo = stockNo,
                     Description = dr.ItemName,
                     Qty = dr.Pcs,
                     Weight = dr.Carats,
                     GrossWeight = isJewellery && dr.GrossWeight is > 0 ? dr.GrossWeight : null,
                     TotalDiamondCarat = isJewellery && dr.TotalDiamondCarat is > 0 ? dr.TotalDiamondCarat : null,
                     StockType = dr.StockType,
+                    ImageFullPath = imgBytes,
+                    ImagePath = imgPath,
+                    Status = dr.Status,
+                    SpCarats = dr.SpCarats,
                     PricePerCarat = dr.Rate,
                     Amount = dr.Amount != 0
                         ? dr.Amount
@@ -685,6 +702,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
 
             await PopulatePartyCityStateZipAsync(result, null, companyId);
 
+            List<KeyValuePair<string, string?>>? curDriveSettings = null;
             foreach (var dr in rows)
             {
                 var carats = StatusDbl(dr, "Carats", "carats");
@@ -693,21 +711,39 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                 var price = StatusDbl(dr, "Price", "price", "Rate", "rate");
                 var amount = StatusDbl(dr, "Amount", "amount");
                 var ret = StatusDbl(dr, "Return", "return");
+                var spCts = StatusDbl(dr, "SpCarats", "spCarats", "SaleCarats", "saleCarats");
+                var statusText = StatusStr(dr, "Status", "status");
 
                 var stockType = StatusStr(dr, "StockType", "stockType");
-                bool isJewellery = IsJewelleryStockType(stockType);
-                double gw = isJewellery ? StatusDbl(dr, "GrossWeight", "grossWeight") : 0;
-                double tdc = isJewellery ? StatusDbl(dr, "TotalDiamondCarat", "totalDiamondCarat") : 0;
+                double gw = StatusDbl(dr, "GrossWeight", "grossWeight");
+                double tdc = StatusDbl(dr, "TotalDiamondCarat", "totalDiamondCarat");
+                bool isJewellery = MixJewelleryPrintHelper.IsJewelleryRow(stockType, gw > 0 ? (double?)gw : null, tdc > 0 ? (double?)tdc : null);
+                var stockNo = StatusStr(dr, "Lotno", "LotNo", "lotno", "lotNo", "Stock_ID", "stock_ID");
+
+                byte[]? imgBytes = null;
+                string? imgPath = null;
+                if (isJewellery)
+                {
+                    var imgRes = await MixJewelleryPrintHelper.ResolveJewelleryImageAsync(
+                        _sqlDataAccess, companyId, stockNo, null, StatusStr(dr, "ImagePath", "imagePath"), curDriveSettings);
+                    imgBytes = imgRes.ImageFullPath;
+                    imgPath = imgRes.ImagePath;
+                    curDriveSettings = imgRes.DriveSettings;
+                }
 
                 result.Items.Add(new MixMemoOutPrintItemDto
                 {
-                    StockNo = StatusStr(dr, "Lotno", "LotNo", "lotno", "lotNo"),
+                    StockNo = stockNo,
                     Description = StatusStr(dr, "ItemName", "itemName", "Description", "description"),
                     Qty = StatusInt(dr, "Pcs", "pcs"),
                     Weight = carats,
-                    GrossWeight = gw > 0 ? gw : null,
-                    TotalDiamondCarat = tdc > 0 ? tdc : null,
+                    GrossWeight = isJewellery && gw > 0 ? gw : null,
+                    TotalDiamondCarat = isJewellery && tdc > 0 ? tdc : null,
                     StockType = stockType,
+                    ImageFullPath = imgBytes,
+                    ImagePath = imgPath,
+                    Status = statusText,
+                    SpCarats = spCts,
                     PricePerCarat = price,
                     Rate = price,
                     Amount = amount,
@@ -1020,12 +1056,16 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
             public double StockCurrencyFinalAmount { get; set; }
             public string? LotNo { get; set; }
             public string? lotno { get; set; }
+            public string? Stock_ID { get; set; }
             public string? ItemName { get; set; }
             public int Pcs { get; set; }
             public double Carats { get; set; }
             public double? GrossWeight { get; set; }
             public double? TotalDiamondCarat { get; set; }
             public string? StockType { get; set; }
+            public string? ImagePath { get; set; }
+            public string? Status { get; set; }
+            public double SpCarats { get; set; }
             public double Rate { get; set; }
             public double MasterCurrencyAmount { get; set; }
             public double StockCurrencyAmount { get; set; }

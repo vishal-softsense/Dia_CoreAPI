@@ -580,6 +580,16 @@ app.UseStaticFiles(new StaticFileOptions
     RequestPath = "/CRreport"
 });
 
+var wwwrootCrReportPath = Path.Combine(builder.Environment.ContentRootPath, "wwwroot", "CRreport");
+if (Directory.Exists(wwwrootCrReportPath))
+{
+    app.UseStaticFiles(new StaticFileOptions
+    {
+        FileProvider = new PhysicalFileProvider(wwwrootCrReportPath),
+        RequestPath = "/CRreport"
+    });
+}
+
 app.UseStaticFiles(new StaticFileOptions
 {
     FileProvider = new PhysicalFileProvider(jewelleryPhotosPath),

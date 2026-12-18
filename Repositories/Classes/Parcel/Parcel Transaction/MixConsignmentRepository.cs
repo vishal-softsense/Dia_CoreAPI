@@ -802,29 +802,60 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                 return null;
 
             var header = rows[0];
+            double charges = header.FreightCharges + header.LabCharges + (header.PlusMinusAmount > 0 ? header.PlusMinusAmount : 0);
+            double discount = header.PlusMinusAmount < 0 ? Math.Abs(header.PlusMinusAmount) : 0;
             var result = new MixConsignmentPrintViewDto
             {
                 InvNo = header.InvNo,
                 BillNo = header.BillNo,
                 TrnDate = header.TrnDate.HasValue ? header.TrnDate.Value.ToString("MM/dd/yyyy") : null,
+                RoundDate = header.RoundDate.HasValue ? header.RoundDate.Value.ToString("MM/dd/yyyy") : null,
                 DueDays = header.DueDays,
                 PartyName = header.PartyName,
                 AddressLine1 = header.AddressLine1,
                 AddressLine2 = header.AddressLine2,
                 AddressLine3 = header.AddressLine3,
+                ShipVia = header.ShipVia,
+                Tracking = header.Tracking,
+                SalesPerson = header.SalesPersons ?? header.SalesPerson,
+                SalesPersons = header.SalesPersons ?? header.SalesPerson,
+                Charges = charges,
+                Discount = discount,
+                FinalAmount = header.FinalAmount,
                 Items = new List<MixConsignmentPrintItemDto>()
             };
 
+            List<KeyValuePair<string, string?>>? driveSettings = null;
             foreach (var dr in rows)
             {
+                bool isJewellery = MixJewelleryPrintHelper.IsJewelleryRow(dr.StockType, dr.GrossWeight, dr.TotalDiamondCarat);
+                var stockNo = dr.LotNo ?? dr.lotno ?? dr.Stock_ID;
+                byte[]? imgBytes = null;
+                string? imgPath = null;
+                if (isJewellery)
+                {
+                    var imgRes = await MixJewelleryPrintHelper.ResolveJewelleryImageAsync(
+                        _sqlDataAccess, companyId, stockNo, null, dr.ImagePath, driveSettings);
+                    imgBytes = imgRes.ImageFullPath;
+                    imgPath = imgRes.ImagePath;
+                    driveSettings = imgRes.DriveSettings;
+                }
+
                 result.Items.Add(new MixConsignmentPrintItemDto
                 {
-                    StockNo = dr.LotNo,
+                    StockNo = stockNo,
                     Description = dr.ItemName,
                     Qty = dr.Pcs,
                     Weight = dr.Carats,
+                    GrossWeight = isJewellery && dr.GrossWeight is > 0 ? dr.GrossWeight : null,
+                    TotalDiamondCarat = isJewellery && dr.TotalDiamondCarat is > 0 ? dr.TotalDiamondCarat : null,
+                    StockType = dr.StockType,
+                    ImageFullPath = imgBytes,
+                    ImagePath = imgPath,
                     PricePerCarat = dr.Rate,
-                    Amount = dr.MasterCurrencyAmount
+                    Amount = isJewellery && dr.Amount != 0
+                        ? dr.Amount
+                        : (dr.MasterCurrencyAmount != 0 ? dr.MasterCurrencyAmount : dr.Amount)
                 });
             }
 
@@ -931,6 +962,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                 Items = new List<MixConsignmentPrintItemDto>()
             };
 
+            List<KeyValuePair<string, string?>>? curDriveSettings = null;
             foreach (var dr in rows)
             {
                 var carats = ConsDbl(dr, "carats", "Carats", "Weight", "weight");
@@ -938,13 +970,34 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                 var balanceAmt = ConsDbl(dr, "BalanceAmt", "balanceAmt");
                 var rate = ConsDbl(dr, "rate", "Rate", "Price", "price");
                 var amount = ConsDbl(dr, "amount", "Amount", "MasterCurrencyAmount");
+                var stockType = ConsStr(dr, "StockType", "stockType");
+                double gw = ConsDbl(dr, "GrossWeight", "grossWeight");
+                double tdc = ConsDbl(dr, "TotalDiamondCarat", "totalDiamondCarat");
+                bool isJewellery = MixJewelleryPrintHelper.IsJewelleryRow(stockType, gw > 0 ? (double?)gw : null, tdc > 0 ? (double?)tdc : null);
+                var stockNo = ConsStr(dr, "Item", "Lotno", "LotNo", "lotno", "StockNo", "Stock_ID");
+
+                byte[]? imgBytes = null;
+                string? imgPath = null;
+                if (isJewellery)
+                {
+                    var imgRes = await MixJewelleryPrintHelper.ResolveJewelleryImageAsync(
+                        _sqlDataAccess, companyId, stockNo, null, ConsStr(dr, "ImagePath", "imagePath"), curDriveSettings);
+                    imgBytes = imgRes.ImageFullPath;
+                    imgPath = imgRes.ImagePath;
+                    curDriveSettings = imgRes.DriveSettings;
+                }
 
                 result.Items.Add(new MixConsignmentPrintItemDto
                 {
-                    StockNo = ConsStr(dr, "Item", "Lotno", "LotNo", "lotno", "StockNo"),
+                    StockNo = stockNo,
                     Description = ConsStr(dr, "ItemName", "itemName", "Description", "description"),
                     Qty = ConsInt(dr, "Pcs", "pcs"),
                     Weight = carats,
+                    GrossWeight = isJewellery && gw > 0 ? gw : null,
+                    TotalDiamondCarat = isJewellery && tdc > 0 ? tdc : null,
+                    StockType = stockType,
+                    ImageFullPath = imgBytes,
+                    ImagePath = imgPath,
                     PricePerCarat = rate,
                     Amount = balanceAmt != 0 ? balanceAmt : amount,
                     Balance = balance,
@@ -1977,16 +2030,32 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
             public string? InvNo { get; set; }
             public string? BillNo { get; set; }
             public DateTime? TrnDate { get; set; }
+            public DateTime? RoundDate { get; set; }
             public short DueDays { get; set; }
             public string? PartyName { get; set; }
             public string? AddressLine1 { get; set; }
             public string? AddressLine2 { get; set; }
             public string? AddressLine3 { get; set; }
+            public string? ShipVia { get; set; }
+            public string? Tracking { get; set; }
+            public string? SalesPerson { get; set; }
+            public string? SalesPersons { get; set; }
+            public double PlusMinusAmount { get; set; }
+            public double FreightCharges { get; set; }
+            public double LabCharges { get; set; }
+            public double FinalAmount { get; set; }
             public string? LotNo { get; set; }
+            public string? lotno { get; set; }
+            public string? Stock_ID { get; set; }
             public string? ItemName { get; set; }
             public int Pcs { get; set; }
             public double Carats { get; set; }
+            public double? GrossWeight { get; set; }
+            public double? TotalDiamondCarat { get; set; }
+            public string? StockType { get; set; }
+            public string? ImagePath { get; set; }
             public double Rate { get; set; }
+            public double Amount { get; set; }
             public double MasterCurrencyAmount { get; set; }
         }
 
