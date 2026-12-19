@@ -661,7 +661,7 @@ namespace Dia_CoreAPI.Services.Classes
             }).ToList();
 
             return BuildJewelleryDocumentPdf(
-                documentTitle: "SALE INVOICE",
+                documentTitle: "JEWELLERY SALE INVOICE",
                 numberLabel: "Invoice # :",
                 invNo: data.InvNo ?? "",
                 trnDate: FormatDateSlash(data.TrnDate),
@@ -1001,12 +1001,12 @@ namespace Dia_CoreAPI.Services.Classes
 
                                 if (showTotals && !isOverflowPage)
                                 {
-                                    int targetRows = showPaymentInstructions ? 4 : 5;
+                                    int targetRows = showPaymentInstructions ? 4 : 6;
                                     int missingRows = Math.Max(0, targetRows - pageItems.Count);
                                     if (missingRows > 0)
                                     {
                                         int colCount = showStatusColumns ? 10 : 7;
-                                        float fillerHeight = missingRows * (showPaymentInstructions ? 44f : 38f);
+                                        float fillerHeight = missingRows * (showPaymentInstructions ? 44f : 56f);
                                         for (int cIdx = 0; cIdx < colCount; cIdx++)
                                         {
                                             var cell = table.Cell()
