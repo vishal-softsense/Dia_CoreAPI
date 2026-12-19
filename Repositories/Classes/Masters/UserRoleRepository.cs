@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using System.Threading.Tasks;
 using Dia_CoreAPI.DataAccess;
 using Dia_CoreAPI.DTOs.Masters;
@@ -120,32 +121,38 @@ namespace Dia_CoreAPI.Repositories.Classes.Masters
             deleteParam.Add("@ActionType", "delete");
             await _sqlDataAccess.ExecuteSP("SPInsertUserPermissionMaster", deleteParam, companyId);
 
-            // 2. Insert new permissions individually
-            string insertQuery = @"
-                INSERT INTO TabUserPermission 
-                (UserTypeId, FormId, SelectData, InsertData, EditData, DeleteData, NavigateData, CreatedBy, CreatedDate)
-                VALUES 
-                (@UserTypeId, @FormId, @SelectData, @InsertData, @EditData, @DeleteData, @NavigateData, @CreatedBy, GETDATE())
-            ";
+            // 2. Batch-insert new permissions (up to 200 rows per command -> <= 1,202 SQL params)
+            var permList = permissions?.ToList() ?? new List<UserPermissionSaveDto>();
+            const int batchSize = 200;
 
-            foreach (var perm in permissions)
+            for (int offset = 0; offset < permList.Count; offset += batchSize)
             {
-                // Note: Not executing in a formal transaction block here to mirror MVC behavior,
-                // but can be optimized if needed.
-                var param = new {
-                    UserTypeId = roleId,
-                    FormId = perm.FormID,
-                    SelectData = perm.SelectData,
-                    InsertData = perm.InsertData,
-                    EditData = perm.EditData,
-                    DeleteData = perm.DeleteData,
-                    NavigateData = perm.NavigateData,
-                    CreatedBy = userId
+                int count = Math.Min(batchSize, permList.Count - offset);
+                var sb = new StringBuilder(
+                    "INSERT INTO TabUserPermission (UserTypeId, FormId, SelectData, InsertData, EditData, DeleteData, NavigateData, CreatedBy, CreatedDate) VALUES "
+                );
+                var batchParams = new Dictionary<string, object>
+                {
+                    ["@UserTypeId"] = roleId,
+                    ["@CreatedBy"] = (object?)userId ?? DBNull.Value
                 };
-                
-                await _sqlDataAccess.ExecuteQuery(insertQuery, param, companyId);
+
+                for (int i = 0; i < count; i++)
+                {
+                    var perm = permList[offset + i];
+                    if (i > 0) sb.Append(", ");
+                    sb.Append($"(@UserTypeId, @FormId_{i}, @SelectData_{i}, @InsertData_{i}, @EditData_{i}, @DeleteData_{i}, @NavigateData_{i}, @CreatedBy, GETDATE())");
+                    batchParams[$"@FormId_{i}"] = (object?)perm.FormID ?? DBNull.Value;
+                    batchParams[$"@SelectData_{i}"] = perm.SelectData;
+                    batchParams[$"@InsertData_{i}"] = perm.InsertData;
+                    batchParams[$"@EditData_{i}"] = perm.EditData;
+                    batchParams[$"@DeleteData_{i}"] = perm.DeleteData;
+                    batchParams[$"@NavigateData_{i}"] = perm.NavigateData;
+                }
+
+                await _sqlDataAccess.ExecuteQuery(sb.ToString(), batchParams, companyId);
             }
-            
+
             return true;
         }
 
