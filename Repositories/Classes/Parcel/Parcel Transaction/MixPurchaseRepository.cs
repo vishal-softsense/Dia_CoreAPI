@@ -1089,7 +1089,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
 
             var result = new MixPurchaseStatusDto
             {
-                InvNo = invNo,
+                InvNo = !string.IsNullOrWhiteSpace(header.InvNo) ? header.InvNo : invNo,
                 InvDate = invoiceRow.Date,
                 Status = invoiceRow.Status,
                 Party = header.Party,
@@ -2092,6 +2092,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
             public double? Tax { get; set; }
             public double? Amount { get; set; }
             public int IsPayment { get; set; }
+            public string? InvNo { get; set; }
             public string? Party { get; set; }
             public string? AddLine1 { get; set; }
             public string? AddLine2 { get; set; }
