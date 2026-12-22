@@ -192,6 +192,24 @@ namespace Dia_CoreAPI.Services.Classes.Masters
                 case "DEFAULT MIX SALE PRINT FORMAT":
                     type = "MixSale";
                     break;
+                case "DEFAULT JEWELLERY SALE PRINT FORMAT":
+                    type = "JewSale";
+                    break;
+                case "DEFAULT JEWELLERY MEMO PRINT FORMAT":
+                    type = "JewMemo";
+                    break;
+                case "DEFAULT JEWELLERY MEMO IN PRINT FORMAT":
+                    type = "JewMemoIn";
+                    break;
+                case "DEFAULT JEWELLERY PURCHASE PRINT FORMAT":
+                    type = "JewPurchase";
+                    break;
+                case "DEFAULT JEWELLERY SALE RETURN PRINT FORMAT":
+                    type = "JewSaleReturn";
+                    break;
+                case "DEFAULT JEWELLERY PURCHASE RETURN PRINT FORMAT":
+                    type = "JewPurchaseReturn";
+                    break;
             }
 
             var formats = await _settingRepository.GetInvoiceFormatListAsync($"AND Type = ''{type}''", companyId);
@@ -220,6 +238,24 @@ namespace Dia_CoreAPI.Services.Classes.Masters
                     break;
                 case "DEFAULT MIX SALE PRINT FORMAT":
                     type = "MixSale";
+                    break;
+                case "DEFAULT JEWELLERY SALE PRINT FORMAT":
+                    type = "JewSale";
+                    break;
+                case "DEFAULT JEWELLERY MEMO PRINT FORMAT":
+                    type = "JewMemo";
+                    break;
+                case "DEFAULT JEWELLERY MEMO IN PRINT FORMAT":
+                    type = "JewMemoIn";
+                    break;
+                case "DEFAULT JEWELLERY PURCHASE PRINT FORMAT":
+                    type = "JewPurchase";
+                    break;
+                case "DEFAULT JEWELLERY SALE RETURN PRINT FORMAT":
+                    type = "JewSaleReturn";
+                    break;
+                case "DEFAULT JEWELLERY PURCHASE RETURN PRINT FORMAT":
+                    type = "JewPurchaseReturn";
                     break;
             }
 

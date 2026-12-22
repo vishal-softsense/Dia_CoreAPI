@@ -34,6 +34,11 @@ namespace Dia_CoreAPI.DTOs.Parcel.Parcel_Transaction
         public List<BasicDataDto> SubType { get; set; } = new();
         public List<BasicDataDto> Category { get; set; } = new();
         public List<BasicDataDto> CurrencyList { get; set; } = new();
+        public List<BasicDataDto> Shape { get; set; } = new();
+        public List<BasicDataDto> Color { get; set; } = new();
+        public List<BasicDataDto> Clarity { get; set; } = new();
+        public List<BasicDataDto> Size { get; set; } = new();
+        public List<BasicDataDto> Sieve { get; set; } = new();
         public string? DefaultCurrencyCode { get; set; }
     }
 
@@ -99,9 +104,24 @@ namespace Dia_CoreAPI.DTOs.Parcel.Parcel_Transaction
 
     public class MixMemoOutItemDto
     {
+        public int Code { get; set; }
         public int SrNo { get; set; }
         public string? LotNo { get; set; }
         public string? ItemName { get; set; }
+        public string? Shape { get; set; }
+        public string? ShapeId { get; set; }
+        public string? PShape { get; set; }
+        public string? Size { get; set; }
+        public string? PSize { get; set; }
+        public string? Color { get; set; }
+        public string? ColorId { get; set; }
+        public string? PColor { get; set; }
+        public string? Clarity { get; set; }
+        public string? ClarityId { get; set; }
+        public string? PClarity { get; set; }
+        public string? Sieve { get; set; }
+        public string? SieveId { get; set; }
+        public string? PSieve { get; set; }
         public float Weight { get; set; }
         public int Pcs { get; set; }
         public float MRP { get; set; }
@@ -189,6 +209,11 @@ namespace Dia_CoreAPI.DTOs.Parcel.Parcel_Transaction
         public float Amount { get; set; }
         public string? StockType { get; set; }
         public string? InvDescription { get; set; }
+        public string? ShapeId { get; set; }
+        public string? ColorId { get; set; }
+        public string? ClarityId { get; set; }
+        public string? SizeId { get; set; }
+        public string? SieveId { get; set; }
         public int editIndex { get; set; } = -1;
         public List<MixMemoOutItemDto> Items { get; set; } = new();
     }
@@ -232,11 +257,18 @@ namespace Dia_CoreAPI.DTOs.Parcel.Parcel_Transaction
         public double? GrossWeight { get; set; }
         public double? TotalDiamondCarat { get; set; }
         public string? StockType { get; set; }
+        public byte[]? ImageFullPath { get; set; }
+        public string? ImagePath { get; set; }
+        public string? Status { get; set; }
+        public double SpCarats { get; set; }
         public double PricePerCarat { get; set; }
         public double Amount { get; set; }
         public string? ShapeId { get; set; }
         public string? ColorId { get; set; }
         public string? ClarityId { get; set; }
+        public string? SizeId { get; set; }
+        public string? SieveId { get; set; }
+        public string? InvDescription { get; set; }
         public string? PropId { get; set; }
         public string? PolishId { get; set; }
         public string? SymId { get; set; }

@@ -89,12 +89,29 @@ namespace Dia_CoreAPI.Services.Classes
             return pages;
         }
 
+        private static bool IsJewelleryPdfItem(string? stockType, double? grossWeight, double? totalDiamondCarat)
+        {
+            if (!string.IsNullOrWhiteSpace(stockType))
+            {
+                var st = stockType.Trim();
+                return st.Equals("Jewellery", StringComparison.OrdinalIgnoreCase)
+                    || st.Equals("Jewelry", StringComparison.OrdinalIgnoreCase)
+                    || st.Equals("Jew", StringComparison.OrdinalIgnoreCase);
+            }
+            return (grossWeight.HasValue && grossWeight.Value > 0)
+                || (totalDiamondCarat.HasValue && totalDiamondCarat.Value > 0);
+        }
+
         // =========================================================================
         // MIX MEMO OUT — resolves DEFAULT MIX MEMO PRINT FORMAT (registry.js rules)
         // =========================================================================
         private static byte[] BuildMixMemoPdf(MixMemoOutPrintViewDto data, CompanyEmailSettings company, byte[]? logoBytes)
         {
             var items = data.Items ?? new List<MixMemoOutPrintItemDto>();
+            // Jewellery Memo Out -> MVC JEWELLERY MEMORANDUM PDF (Diamond-only memos untouched below)
+            if (items.Count > 0 && items.Any(i => IsJewelleryPdfItem(i.StockType, i.GrossWeight, i.TotalDiamondCarat)))
+                return BuildJewelleryMixMemoPdf(data, items, company, logoBytes);
+
             var rawFmt = !string.IsNullOrWhiteSpace(company.MixMemoPrintFormat)
                 ? company.MixMemoPrintFormat
                 : (!string.IsNullOrWhiteSpace(company.ParcelMemoPrintFormat) ? company.ParcelMemoPrintFormat : "MixMemoUSA");
@@ -592,6 +609,10 @@ namespace Dia_CoreAPI.Services.Classes
         private static byte[] BuildMixSalePdf(MixSalePrintViewDto data, CompanyEmailSettings company, byte[]? logoBytes)
         {
             var items = data.Items ?? new List<MixSalePrintItemDto>();
+            // Jewellery Mix Sale -> MVC SALE INVOICE PDF (Diamond-only sales untouched below)
+            if (items.Count > 0 && items.Any(i => IsJewelleryPdfItem(i.StockType, i.GrossWeight, i.TotalDiamondCarat)))
+                return BuildJewelleryMixSalePdf(data, items, company, logoBytes);
+
             var key = CollapseKey(company.MixSalePrintFormat);
 
             if (key.Contains("dubai"))
@@ -603,6 +624,484 @@ namespace Dia_CoreAPI.Services.Classes
 
             // "Mix Sale Invoice General Format" or fallback -> MixSalePrintUsaFormat (GENERAL INVOICE)
             return BuildMixSaleGeneralUsaPdf(data, items, company, logoBytes);
+        }
+
+        private sealed class JewPdfRow
+        {
+            public byte[]? ImageBytes { get; set; }
+            public int Pcs { get; set; }
+            public double? GrossWeight { get; set; }
+            public double? TotalDiamondCarat { get; set; }
+            public double Carats { get; set; }
+            public string Description { get; set; } = "";
+            public double Rate { get; set; }
+            public double Amount { get; set; }
+            public string Status { get; set; } = "";
+            public double SpCarats { get; set; }
+            public double ReturnCarats { get; set; }
+        }
+
+        private static byte[] BuildJewelleryMixSalePdf(
+            MixSalePrintViewDto data,
+            List<MixSalePrintItemDto> items,
+            CompanyEmailSettings company,
+            byte[]? logoBytes)
+        {
+            var (_, amountHeader, totalAmount, finalTotal) = ResolveSaleTotals(data, items);
+            var rows = items.Select(i => new JewPdfRow
+            {
+                ImageBytes = i.ImageFullPath,
+                Pcs = i.Pcs > 0 ? i.Pcs : i.Qty,
+                GrossWeight = i.GrossWeight,
+                TotalDiamondCarat = i.TotalDiamondCarat,
+                Carats = i.Carats > 0 ? i.Carats : i.Weight,
+                Description = !string.IsNullOrWhiteSpace(i.ItemName) ? i.ItemName! : (i.Description ?? ""),
+                Rate = i.PricePerCarat > 0 ? i.PricePerCarat : i.Rate,
+                Amount = i.Amount > 0 ? i.Amount : i.MasterCurrencyAmount
+            }).ToList();
+
+            return BuildJewelleryDocumentPdf(
+                documentTitle: "JEWELLERY SALE INVOICE",
+                numberLabel: "Invoice # :",
+                invNo: data.InvNo ?? "",
+                trnDate: FormatDateSlash(data.TrnDate),
+                printedOn: FormatDateSlash(!string.IsNullOrWhiteSpace(data.RoundDate) ? data.RoundDate : DateTime.Now.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture)),
+                partyName: data.PartyName ?? "",
+                addr1: data.AddressLine1,
+                addr2: data.AddressLine2,
+                addr3: data.AddressLine3,
+                salesPerson: data.SalesPersons ?? "",
+                shipVia: data.ShipVia ?? "",
+                tracking: data.Tracking ?? "",
+                amountHeader: amountHeader,
+                rows: rows,
+                totalAmount: totalAmount,
+                charges: data.Charges,
+                discount: data.Discount,
+                finalTotal: finalTotal,
+                showPaymentInstructions: true,
+                showStatusColumns: false,
+                invFeesDescription: data.InvFeesDescription,
+                bankName: data.bnm,
+                bankAccNo: data.BankAccNo,
+                routingNo: data.ABARoutingNumber,
+                swiftCode: data.SwiftCode,
+                zelleId: data.ZelleID,
+                company: company,
+                logoBytes: logoBytes);
+        }
+
+        private static byte[] BuildJewelleryMixMemoPdf(
+            MixMemoOutPrintViewDto data,
+            List<MixMemoOutPrintItemDto> items,
+            CompanyEmailSettings company,
+            byte[]? logoBytes)
+        {
+            var rawCur = (data.Currency ?? "").Trim();
+            bool isUsd = rawCur.Equals("USD", StringComparison.OrdinalIgnoreCase)
+                         || rawCur == "$"
+                         || (!string.IsNullOrWhiteSpace(data.StockSymbol) && rawCur.Equals(data.StockSymbol, StringComparison.OrdinalIgnoreCase))
+                         || string.IsNullOrWhiteSpace(rawCur);
+            string curSym = !string.IsNullOrWhiteSpace(data.CurrencySymbol) ? data.CurrencySymbol! : (isUsd ? "$" : rawCur);
+            string amountHeader = isUsd ? "Amount US $" : (!string.IsNullOrWhiteSpace(curSym) ? $"Amount ({curSym})" : "Amount");
+
+            double totalAmount = items.Sum(i => i.Amount > 0 ? i.Amount : i.MasterCurrencyAmount);
+            double charges = data.Charges;
+            double discount = data.Discount;
+            double computedFinal = totalAmount + charges - discount;
+            double finalTotal = data.FinalAmount > 0 && !(isUsd && computedFinal > 0 && data.FinalAmount > computedFinal * 5)
+                ? data.FinalAmount
+                : computedFinal;
+
+            var rows = items.Select(i => new JewPdfRow
+            {
+                ImageBytes = i.ImageFullPath,
+                Pcs = i.Qty,
+                GrossWeight = i.GrossWeight,
+                TotalDiamondCarat = i.TotalDiamondCarat,
+                Carats = i.Weight,
+                Description = i.Description ?? "",
+                Rate = i.PricePerCarat > 0 ? i.PricePerCarat : i.Rate,
+                Amount = i.Amount > 0 ? i.Amount : i.MasterCurrencyAmount,
+                Status = i.Status ?? "",
+                SpCarats = i.SpCarats,
+                ReturnCarats = i.ReturnCarats
+            }).ToList();
+
+            return BuildJewelleryDocumentPdf(
+                documentTitle: "JEWELLERY MEMORANDUM",
+                numberLabel: "Memo # :",
+                invNo: data.InvNo ?? "",
+                trnDate: FormatDateSlash(data.TrnDate),
+                printedOn: FormatDateSlash(!string.IsNullOrWhiteSpace(data.RoundDate) ? data.RoundDate : DateTime.Now.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture)),
+                partyName: data.PartyName ?? "",
+                addr1: data.AddressLine1,
+                addr2: data.AddressLine2,
+                addr3: data.AddressLine3,
+                salesPerson: data.SalesPersons ?? data.SalesPerson ?? "",
+                shipVia: data.ShipVia ?? "",
+                tracking: data.Tracking ?? "",
+                amountHeader: amountHeader,
+                rows: rows,
+                totalAmount: totalAmount,
+                charges: charges,
+                discount: discount,
+                finalTotal: finalTotal,
+                showPaymentInstructions: false,
+                showStatusColumns: true,
+                invFeesDescription: null,
+                bankName: null,
+                bankAccNo: null,
+                routingNo: null,
+                swiftCode: null,
+                zelleId: null,
+                company: company,
+                logoBytes: logoBytes);
+        }
+
+        /// <summary>Matches React JewSalePrintUsaFormat.js &amp; MVC Jewellery_SaleUSA_Print / Jewellery_MemoOuttUSA_Print.</summary>
+        private static byte[] BuildJewelleryDocumentPdf(
+            string documentTitle,
+            string numberLabel,
+            string invNo,
+            string trnDate,
+            string printedOn,
+            string partyName,
+            string? addr1,
+            string? addr2,
+            string? addr3,
+            string salesPerson,
+            string shipVia,
+            string tracking,
+            string amountHeader,
+            List<JewPdfRow> rows,
+            double totalAmount,
+            double charges,
+            double discount,
+            double finalTotal,
+            bool showPaymentInstructions,
+            bool showStatusColumns,
+            string? invFeesDescription,
+            string? bankName,
+            string? bankAccNo,
+            string? routingNo,
+            string? swiftCode,
+            string? zelleId,
+            CompanyEmailSettings company,
+            byte[]? logoBytes)
+        {
+            const int itemsPerPage = 7;
+            int overflowThreshold = showPaymentInstructions ? 5 : 7;
+            int totalItems = rows.Count;
+            int totalPages = Math.Max(1, (int)Math.Ceiling((double)totalItems / itemsPerPage));
+            int itemsOnLastPage = totalItems % itemsPerPage;
+            if (itemsOnLastPage == 0 && totalItems > 0) itemsOnLastPage = itemsPerPage;
+            bool overflowTotals = itemsOnLastPage >= overflowThreshold;
+            int totalRenderPages = overflowTotals ? totalPages + 1 : totalPages;
+
+            int dec = company.AmountDecimals;
+            int totalPcs = rows.Sum(r => r.Pcs);
+            string infoText = !string.IsNullOrWhiteSpace(company.Information) ? company.Information : FallbackMemoInformation;
+            string conditions = !string.IsNullOrWhiteSpace(company.SaleConditions) ? company.SaleConditions : FallbackMemoConditions;
+            string footerText = string.IsNullOrWhiteSpace(company.CompanyFooter) ? "Powered by SoftOnCloud" : company.CompanyFooter;
+
+            void RenderAddressBox(IContainer box, string legend)
+            {
+                box.Border(0.75f).BorderColor(Colors.Black).CornerRadius(8).Padding(7).MinHeight(64).Column(c =>
+                {
+                    c.Item().Text(legend).Bold().FontSize(8.5f);
+                    c.Item().PaddingTop(2).Text(partyName).FontSize(8.5f);
+                    if (!string.IsNullOrWhiteSpace(addr1)) c.Item().Text(addr1).FontSize(7.8f);
+                    if (!string.IsNullOrWhiteSpace(addr2)) c.Item().Text(addr2).FontSize(7.8f);
+                    if (!string.IsNullOrWhiteSpace(addr3)) c.Item().Text(addr3).FontSize(7.8f);
+                });
+            }
+
+            return Document.Create(container =>
+            {
+                for (int pageIdx = 0; pageIdx < totalRenderPages; pageIdx++)
+                {
+                    int pIdx = pageIdx;
+                    bool isOverflowPage = overflowTotals && pIdx == totalRenderPages - 1;
+                    bool isLastDataPage = pIdx == totalPages - 1;
+                    bool showTotals = isOverflowPage || (!overflowTotals && isLastDataPage);
+                    int skip = isOverflowPage ? totalItems : pIdx * itemsPerPage;
+                    var pageItems = rows.Skip(skip).Take(itemsPerPage).ToList();
+
+                    container.Page(page =>
+                    {
+                        page.Size(PageSizes.A4);
+                        page.MarginHorizontal(22);
+                        page.MarginVertical(18);
+                        page.DefaultTextStyle(x => x.FontSize(8.2f).FontFamily("Lato"));
+
+                        page.Content().Column(col =>
+                        {
+                            // Header
+                            col.Item().Row(row =>
+                            {
+                                if (logoBytes != null && logoBytes.Length > 0)
+                                    row.ConstantItem(66).PaddingRight(8).AlignTop().Image(logoBytes).FitArea();
+
+                                row.RelativeItem(4.5f).Column(c =>
+                                {
+                                    if (!string.IsNullOrWhiteSpace(company.CompanyName)) c.Item().Text(company.CompanyName).Bold().FontSize(11f);
+                                    if (!string.IsNullOrWhiteSpace(company.CompanyAddress)) c.Item().Text(company.CompanyAddress).FontSize(8f);
+                                    if (!string.IsNullOrWhiteSpace(company.CompanyAddress1)) c.Item().Text(company.CompanyAddress1).FontSize(8f);
+                                    if (!string.IsNullOrWhiteSpace(company.CompanyAddress2)) c.Item().Text(company.CompanyAddress2).FontSize(8f);
+                                    if (!string.IsNullOrWhiteSpace(company.CompanyPhone)) c.Item().PaddingTop(2).Text($"Tel:  {company.CompanyPhone}").FontSize(8f);
+                                    if (!string.IsNullOrWhiteSpace(company.CompanyEmail)) c.Item().Text($"Email:  {company.CompanyEmail}").FontSize(8f);
+                                });
+
+                                row.RelativeItem(4.2f).Column(c =>
+                                {
+                                    c.Item().AlignCenter().Text(documentTitle).Bold().FontSize(documentTitle.Length > 18 ? 14f : 16f);
+                                    c.Item().PaddingTop(4).PaddingHorizontal(14).Table(t =>
+                                    {
+                                        t.ColumnsDefinition(cols => { cols.ConstantColumn(62); cols.RelativeColumn(); });
+                                        t.Cell().PaddingVertical(1.5f).Text("Date :").Bold().FontSize(8.2f);
+                                        t.Cell().PaddingVertical(1.5f).Text(trnDate).FontSize(8.2f);
+                                        t.Cell().PaddingVertical(1.5f).Text(numberLabel).Bold().FontSize(8.2f);
+                                        t.Cell().PaddingVertical(1.5f).Text(invNo).FontSize(8.2f);
+                                        t.Cell().PaddingVertical(1.5f).Text("Printed On :").Bold().FontSize(8.2f);
+                                        t.Cell().PaddingVertical(1.5f).Text(printedOn).FontSize(8.2f);
+                                    });
+                                });
+                            });
+
+                            // Bill To / Ship To
+                            col.Item().PaddingTop(6).Row(row =>
+                            {
+                                row.RelativeItem().Element(e => RenderAddressBox(e, "Bill To:"));
+                                row.ConstantItem(14);
+                                row.RelativeItem().Element(e => RenderAddressBox(e, "Ship To:"));
+                            });
+
+                            if (!string.IsNullOrWhiteSpace(infoText))
+                                col.Item().PaddingVertical(4).Text(infoText).FontSize(7.2f).Justify();
+
+                            // Contact / Sales Person / Cust Order # / Ship Via / Tracking #
+                            col.Item().PaddingTop(2).PaddingBottom(6).Table(t =>
+                            {
+                                t.ColumnsDefinition(cols => { for (int i = 0; i < 5; i++) cols.RelativeColumn(); });
+                                IContainer MTh(IContainer c) => c.Background("#C0C0C0").Border(0.75f).BorderColor("#555555").Padding(3).AlignCenter();
+                                IContainer MTd(IContainer c) => c.Border(0.75f).BorderColor("#555555").Padding(3).MinHeight(14).AlignCenter();
+
+                                foreach (var h in new[] { "CONTACT", "SALES PERSON", "CUST ORDER #", "SHIP VIA", "TRACKING #" })
+                                    t.Cell().Element(MTh).Text(h).Bold().FontSize(7.2f);
+
+                                t.Cell().Element(MTd).Text("");
+                                t.Cell().Element(MTd).Text(salesPerson).FontSize(7.5f);
+                                t.Cell().Element(MTd).Text("");
+                                t.Cell().Element(MTd).Text(shipVia).FontSize(7.5f);
+                                t.Cell().Element(MTd).Text(tracking).FontSize(7.5f);
+                            });
+
+                            // Jewellery Item Table (7 cols or 10 cols for Memorandum)
+                            col.Item().Table(table =>
+                            {
+                                table.ColumnsDefinition(cols =>
+                                {
+                                    if (showStatusColumns)
+                                    {
+                                        cols.RelativeColumn(5f);    // Sr No
+                                        cols.RelativeColumn(9.5f);  // ITEM
+                                        cols.RelativeColumn(4.5f);  // PCS
+                                        cols.RelativeColumn(12.5f); // WT.
+                                        cols.RelativeColumn(21f);   // DESCRIPTION
+                                        cols.RelativeColumn(11f);   // Price/Carat
+                                        cols.RelativeColumn(13f);   // Amount
+                                        cols.RelativeColumn(8.5f);  // Status
+                                        cols.RelativeColumn(7.5f);  // SpCts
+                                        cols.RelativeColumn(7.5f);  // RtnCts
+                                    }
+                                    else
+                                    {
+                                        cols.RelativeColumn(6.5f);  // Sr No
+                                        cols.RelativeColumn(12f);   // ITEM
+                                        cols.RelativeColumn(6f);    // PCS
+                                        cols.RelativeColumn(13.5f); // WT.
+                                        cols.RelativeColumn(33f);   // DESCRIPTION
+                                        cols.RelativeColumn(14f);   // Price/Carat
+                                        cols.RelativeColumn(15f);   // Amount
+                                    }
+                                });
+
+                                IContainer Th(IContainer c) => c.Background("#C0C0C0").Border(0.75f).BorderColor("#555555").Padding(3.5f).AlignCenter().AlignMiddle();
+                                IContainer Td(IContainer c) => c.Border(0.75f).BorderColor("#555555").Padding(3.5f).MinHeight(46).AlignTop();
+                                IContainer TdTot(IContainer c) => c.Border(0.75f).BorderColor("#555555").PaddingHorizontal(4).PaddingVertical(3).AlignMiddle();
+
+                                table.Header(h =>
+                                {
+                                    var headers = showStatusColumns
+                                        ? new[] { "Sr No", "ITEM", "PCS", "WT.", "DESCRIPTION", "Price/Carat", amountHeader, "Status", "SpCts", "RtnCts" }
+                                        : new[] { "Sr No", "ITEM", "PCS", "WT.", "DESCRIPTION", "Price/Carat", amountHeader };
+                                    float hFont = showStatusColumns ? 7.0f : 7.6f;
+                                    foreach (var hdr in headers)
+                                        h.Cell().Element(Th).Text(hdr).Bold().FontSize(hFont);
+                                });
+
+                                for (int i = 0; i < pageItems.Count; i++)
+                                {
+                                    var item = pageItems[i];
+                                    int srNo = skip + i + 1;
+                                    string grossStr = item.GrossWeight.HasValue && item.GrossWeight.Value > 0
+                                        ? item.GrossWeight.Value.ToString("0.000", CultureInfo.InvariantCulture)
+                                        : "";
+                                    string tdcStr = item.TotalDiamondCarat.HasValue && item.TotalDiamondCarat.Value > 0
+                                        ? item.TotalDiamondCarat.Value.ToString("0.000", CultureInfo.InvariantCulture)
+                                        : (!string.IsNullOrEmpty(grossStr)
+                                            ? "0.000"
+                                            : (item.Carats > 0 ? item.Carats.ToString("0.000", CultureInfo.InvariantCulture) : ""));
+
+                                    table.Cell().Element(Td).AlignCenter().Text(srNo.ToString(CultureInfo.InvariantCulture)).FontSize(7.6f);
+                                    table.Cell().Element(Td).AlignCenter().AlignMiddle().Element(imgCell =>
+                                    {
+                                        if (item.ImageBytes != null && item.ImageBytes.Length > 0)
+                                        {
+                                            try { imgCell.MaxWidth(54).MaxHeight(40).Image(item.ImageBytes).FitArea(); }
+                                            catch { imgCell.Text(""); }
+                                        }
+                                        else
+                                        {
+                                            imgCell.Text("");
+                                        }
+                                    });
+                                    table.Cell().Element(Td).AlignRight().Text(item.Pcs > 0 ? item.Pcs.ToString(CultureInfo.InvariantCulture) : "-").FontSize(7.6f);
+                                    table.Cell().Element(Td).Column(wc =>
+                                    {
+                                        if (!string.IsNullOrEmpty(grossStr))
+                                        {
+                                            wc.Item().Row(wr =>
+                                            {
+                                                wr.RelativeItem().AlignLeft().Text(grossStr).FontSize(7.4f);
+                                                wr.AutoItem().AlignRight().Text("GMS").FontSize(7.4f);
+                                            });
+                                        }
+                                        if (!string.IsNullOrEmpty(tdcStr))
+                                        {
+                                            wc.Item().PaddingTop(3).Row(wr =>
+                                            {
+                                                wr.RelativeItem().AlignLeft().Text(tdcStr).FontSize(7.4f);
+                                                wr.AutoItem().AlignRight().Text("Carat").FontSize(7.4f);
+                                            });
+                                        }
+                                    });
+                                    table.Cell().Element(Td).AlignLeft().Text(item.Description).FontSize(7.6f);
+                                    table.Cell().Element(Td).AlignRight().Text(FormatMoney(item.Rate, dec)).FontSize(7.6f);
+                                    table.Cell().Element(Td).AlignRight().Text(FormatMoney(item.Amount, dec)).FontSize(7.6f);
+
+                                    if (showStatusColumns)
+                                    {
+                                        table.Cell().Element(Td).AlignCenter().Text(item.Status).FontSize(7.4f);
+                                        table.Cell().Element(Td).AlignRight().Text(FormatMoney(item.SpCarats, 2)).FontSize(7.4f).FontColor(Colors.Purple.Medium);
+                                        table.Cell().Element(Td).AlignRight().Text(FormatMoney(item.ReturnCarats, 2)).FontSize(7.4f).FontColor(Colors.Red.Medium);
+                                    }
+                                }
+
+                                if (showTotals && !isOverflowPage)
+                                {
+                                    int targetRows = showPaymentInstructions ? 4 : 6;
+                                    int missingRows = Math.Max(0, targetRows - pageItems.Count);
+                                    if (missingRows > 0)
+                                    {
+                                        int colCount = showStatusColumns ? 10 : 7;
+                                        float fillerHeight = missingRows * (showPaymentInstructions ? 44f : 56f);
+                                        for (int cIdx = 0; cIdx < colCount; cIdx++)
+                                        {
+                                            var cell = table.Cell()
+                                                .BorderLeft(0.75f).BorderRight(0.75f)
+                                                .BorderColor("#555555");
+                                            if (showStatusColumns && cIdx >= 7)
+                                                cell = cell.BorderBottom(0.75f).BorderColor("#555555");
+                                            cell.MinHeight(fillerHeight).Text("");
+                                        }
+                                    }
+                                }
+
+                                if (showTotals)
+                                {
+                                    // Sub Total row
+                                    table.Cell().Element(TdTot).Text("");
+                                    table.Cell().Element(TdTot).Text("");
+                                    table.Cell().Element(TdTot).AlignRight().Text(totalPcs > 0 ? totalPcs.ToString(CultureInfo.InvariantCulture) : "-").Bold().FontSize(8.2f);
+                                    table.Cell().Element(TdTot).Text("");
+                                    table.Cell().ColumnSpan(2).Element(TdTot).Row(tr =>
+                                    {
+                                        tr.RelativeItem().AlignLeft().Text("Terms: Due upon receipt").Bold().FontSize(showStatusColumns ? 7.4f : 8f);
+                                        tr.AutoItem().AlignRight().Text("Sub Total").FontSize(showStatusColumns ? 7.6f : 8f);
+                                    });
+                                    table.Cell().Element(TdTot).AlignRight().Text(FormatMoney(totalAmount, dec)).Bold().FontSize(8.2f);
+                                    if (showStatusColumns)
+                                        table.Cell().ColumnSpan(3).Text("");
+
+                                    // Charges / Discount / TOTAL row
+                                    table.Cell().ColumnSpan(6).Element(TdTot).AlignRight().Column(sc =>
+                                    {
+                                        sc.Item().AlignRight().Text("Charges").FontSize(7.8f);
+                                        sc.Item().PaddingTop(2).AlignRight().Text("Discount").FontSize(7.8f);
+                                        sc.Item().PaddingTop(2).AlignRight().Text("TOTAL").Bold().FontSize(9.5f);
+                                    });
+                                    table.Cell().Element(TdTot).AlignRight().Column(vc =>
+                                    {
+                                        vc.Item().AlignRight().Text(charges > 0 ? FormatMoney(charges, dec) : " ").FontSize(8f);
+                                        vc.Item().PaddingTop(2).AlignRight().Text(discount > 0 ? FormatMoney(discount, dec) : " ").FontSize(8f);
+                                        vc.Item().PaddingTop(2).AlignRight().Text(FormatMoney(finalTotal, dec)).Bold().FontSize(9f);
+                                    });
+                                    if (showStatusColumns)
+                                        table.Cell().ColumnSpan(3).Text("");
+                                }
+                            });
+
+                            if (showTotals)
+                            {
+                                if (showPaymentInstructions)
+                                {
+                                    col.Item().PaddingTop(8).Column(c =>
+                                    {
+                                        if (!string.IsNullOrWhiteSpace(invFeesDescription))
+                                            c.Item().PaddingBottom(4).Text(invFeesDescription).Bold().FontColor(Colors.Red.Medium).FontSize(8f);
+
+                                        c.Item().Text("Payment Instruction:").Bold().FontSize(8.5f);
+                                        if (!string.IsNullOrWhiteSpace(company.CompanyName)) c.Item().Text(company.CompanyName).FontSize(8f);
+                                        if (!string.IsNullOrWhiteSpace(company.CompanyAddress)) c.Item().Text(company.CompanyAddress).FontSize(8f);
+                                        c.Item().PaddingTop(2).Table(bt =>
+                                        {
+                                            bt.ColumnsDefinition(cols => { cols.ConstantColumn(105); cols.RelativeColumn(); });
+                                            void BankRow(string k, string? v, bool boldLabel)
+                                            {
+                                                var lbl = bt.Cell().PaddingVertical(1).Text(k).FontSize(8f);
+                                                if (boldLabel) lbl.Bold();
+                                                bt.Cell().PaddingVertical(1).Text(v ?? "").Bold().FontSize(8f);
+                                            }
+                                            BankRow("Bank Name :", bankName, false);
+                                            BankRow("Account No :", bankAccNo, false);
+                                            BankRow("Routing Number :", routingNo, false);
+                                            BankRow("Swift Code :", swiftCode, true);
+                                            BankRow("ZELLE Id :", zelleId, true);
+                                        });
+                                    });
+                                }
+
+                                col.Item().PaddingTop(14).Row(r =>
+                                {
+                                    r.AutoItem().Text("Signature:   ").FontSize(8.5f);
+                                    r.ConstantItem(200).PaddingTop(10).LineHorizontal(0.75f).LineColor(Colors.Black);
+                                });
+
+                                if (!string.IsNullOrWhiteSpace(conditions))
+                                    col.Item().PaddingTop(6).Text(conditions).FontSize(7.2f).Justify();
+                            }
+                        });
+
+                        page.Footer().Row(r =>
+                        {
+                            RenderFooterText(r.RelativeItem().AlignLeft(), footerText, 8f);
+                            r.RelativeItem().AlignRight().Text((pIdx + 1).ToString(CultureInfo.InvariantCulture)).FontSize(8f);
+                        });
+                    });
+                }
+            }).GeneratePdf();
         }
 
         /// <summary>Matches React ParcelSaleUsaFormat2.js — DEFAULT SALE INVOICE PRINT FORMAT PARCEL = Parcel Sale InvoiceUSA_Format2.</summary>
