@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Dia_CoreAPI.DTOs.Reports.Utility;
 using BasicDataDto = Dia_CoreAPI.DTOs.StockAccount.BasicDataDto;
@@ -45,6 +46,15 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
 
         public async Task<List<StockTellyListDto>> GetStockTellyReportAsync(StockTellyFilterDto filter, string companyId)
         {
+            string filterType = filter?.Filters ?? string.Empty;
+            var lotTerms = ParseLotTerms(filter?.LotNo);
+            if ((string.Equals(filterType, "LotNo", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(filterType, "LotNo Like", StringComparison.OrdinalIgnoreCase))
+                && lotTerms.Count == 0)
+            {
+                return new List<StockTellyListDto>();
+            }
+
             string date = string.IsNullOrWhiteSpace(filter?.Date) || !DateTime.TryParse(filter.Date, out _)
                 ? DateTime.Now.ToString("yyyy-MM-dd")
                 : filter.Date!;
@@ -58,6 +68,8 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
 
         public async Task<(bool Success, object? Data)> ImportStockTellyAsync(
             IFormFile? file,
+            string? filters,
+            string? lotNoFilter,
             string userTypeId,
             string companyId)
         {
@@ -76,15 +88,19 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
             if (!readResult.Success || readResult.Table == null)
                 return (false, readResult.ErrorMessage ?? "Failed to read Excel file.");
 
+            var lotTerms = ParseLotTerms(lotNoFilter);
             var importRows = new List<StockTellyListDto>();
             var dt = readResult.Table;
             var colMap = ResolveImportColumns(dt);
 
             for (int i = 0; i < dt.Rows.Count; i++)
             {
-                string lotNo = colMap.LotNo >= 0 ? (dt.Rows[i][colMap.LotNo]?.ToString() ?? string.Empty) : string.Empty;
+                string lotNo = colMap.LotNo >= 0 ? (dt.Rows[i][colMap.LotNo]?.ToString() ?? string.Empty).Trim() : string.Empty;
                 if (string.IsNullOrWhiteSpace(lotNo))
                     break;
+
+                if (!MatchesLotFilter(lotNo, filters, lotTerms))
+                    continue;
 
                 string itemCode = await _repository.GetLotNoAsync(" AND LotNo = '" + lotNo.Replace("'", "''") + "'", companyId) ?? "0";
                 int.TryParse(itemCode, out int parsedItemCode);
@@ -121,7 +137,32 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
             int companyId,
             string companyIdStr)
         {
-            return await _repository.SaveStockTellyAsync(request, userId, userName, companyId, companyIdStr);
+            if (request == null || request.spList == null || request.spList1 == null)
+                return (false, "Invalid data received.");
+
+            var filteredRequest = request;
+            if (!string.IsNullOrWhiteSpace(request.Filters))
+            {
+                var lotTerms = ParseLotTerms(request.LotNo);
+                filteredRequest = new StockTellySaveRequestDto
+                {
+                    Filters = request.Filters,
+                    LotNo = request.LotNo,
+                    spList = request.spList
+                        .Where(x => !string.IsNullOrWhiteSpace(x.Fromlotno)
+                            && MatchesLotFilter(x.Fromlotno.Trim(), request.Filters, lotTerms))
+                        .ToList(),
+                    spList1 = request.spList1
+                        .Where(x => !string.IsNullOrWhiteSpace(x.Tolotno)
+                            && MatchesLotFilter(x.Tolotno.Trim(), request.Filters, lotTerms))
+                        .ToList()
+                };
+
+                if (filteredRequest.spList.Count == 0 || filteredRequest.spList1.Count == 0)
+                    return (false, "No matching LotNo found for the selected lot filter.");
+            }
+
+            return await _repository.SaveStockTellyAsync(filteredRequest, userId, userName, companyId, companyIdStr);
         }
 
         private static List<StockTellyDropdownOptionDto> MapDropdown(IEnumerable<BasicDataDto> data, string type)
@@ -161,17 +202,108 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                 : 0;
         }
 
-        /// <summary>WHERE clause for ParcelGetStockReportData @Where parameter (single quotes — not MVC dynamic-SQL doubling).</summary>
-        private static string BuildWhere(StockTellyFilterDto filter)
+        private static List<string> ParseLotTerms(string? lotNo)
+        {
+            if (string.IsNullOrWhiteSpace(lotNo))
+                return new List<string>();
+
+            return lotNo
+                .Split(new[] { '\r', '\n', ',' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(x => x.Trim())
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+
+        private static bool MatchesLikeTerm(string lotNo, string term)
+        {
+            if (string.IsNullOrEmpty(term))
+                return false;
+
+            if (!term.Contains('%'))
+                return lotNo.Contains(term, StringComparison.OrdinalIgnoreCase);
+
+            string regexPattern = "^" + Regex.Escape(term).Replace("%", ".*") + "$";
+            return Regex.IsMatch(lotNo, regexPattern, RegexOptions.IgnoreCase);
+        }
+
+        private static bool MatchesLotFilter(string lotNo, string? filters, List<string> lotTerms)
+        {
+            if (string.IsNullOrWhiteSpace(filters))
+                return true;
+
+            if (string.Equals(filters, "LotNo", StringComparison.OrdinalIgnoreCase))
+                return lotTerms.Count > 0 && lotTerms.Any(t => string.Equals(t, lotNo, StringComparison.OrdinalIgnoreCase));
+
+            if (string.Equals(filters, "LotNo Not", StringComparison.OrdinalIgnoreCase))
+                return lotTerms.Count == 0 || !lotTerms.Any(t => string.Equals(t, lotNo, StringComparison.OrdinalIgnoreCase));
+
+            if (string.Equals(filters, "LotNo Like", StringComparison.OrdinalIgnoreCase))
+                return lotTerms.Count > 0 && lotTerms.Any(t => MatchesLikeTerm(lotNo, t));
+
+            if (string.Equals(filters, "LotNo Not Like", StringComparison.OrdinalIgnoreCase))
+                return lotTerms.Count == 0 || !lotTerms.Any(t => MatchesLikeTerm(lotNo, t));
+
+            return true;
+        }
+
+        /// <summary>WHERE clause for ParcelGetStockReportData @Where parameter (single quotes — repository handles escaping).</summary>
+        private static string BuildWhere(StockTellyFilterDto? filter)
         {
             string where = " and singlepcs = 0 and  Lotno NOT IN ('TempMixingLot')";
-            //string where = " and singlepcs = 0 AND LotNo IN ('add556') ";
-            //string where = " and singlepcs = 0 AND LotNo IN ('xyz123') ";
 
             where += BuildInClause("Shp", filter?.Shape);
             where += BuildInClause("Col", filter?.Color);
             where += BuildInClause("Size", filter?.Size);
             where += BuildInClause("Cla", filter?.Clarity);
+
+            string filterType = filter?.Filters ?? string.Empty;
+            var lotTerms = ParseLotTerms(filter?.LotNo);
+
+            if (string.Equals(filterType, "LotNo", StringComparison.OrdinalIgnoreCase))
+            {
+                if (lotTerms.Count > 0)
+                {
+                    string inList = string.Join("','", lotTerms.Select(t => t.Replace("'", "''")));
+                    where += $" And (LotNo IN ('{inList}'))";
+                }
+                else
+                {
+                    where += " And (1=0)";
+                }
+            }
+            else if (string.Equals(filterType, "LotNo Not", StringComparison.OrdinalIgnoreCase) && lotTerms.Count > 0)
+            {
+                string notInList = string.Join("','", lotTerms.Select(t => t.Replace("'", "''")));
+                where += $" And (LotNo NOT IN ('{notInList}'))";
+            }
+            else if (string.Equals(filterType, "LotNo Like", StringComparison.OrdinalIgnoreCase))
+            {
+                if (lotTerms.Count > 0)
+                {
+                    var likeClauses = lotTerms.Select(term =>
+                    {
+                        string escaped = term.Replace("'", "''");
+                        string pattern = term.Contains('%') ? escaped : $"%{escaped}%";
+                        return $"LotNo LIKE '{pattern}'";
+                    });
+                    where += " And (" + string.Join(" OR ", likeClauses) + ")";
+                }
+                else
+                {
+                    where += " And (1=0)";
+                }
+            }
+            else if (string.Equals(filterType, "LotNo Not Like", StringComparison.OrdinalIgnoreCase) && lotTerms.Count > 0)
+            {
+                var notLikeClauses = lotTerms.Select(term =>
+                {
+                    string escaped = term.Replace("'", "''");
+                    string pattern = term.Contains('%') ? escaped : $"%{escaped}%";
+                    return $"LotNo NOT LIKE '{pattern}'";
+                });
+                where += " And (" + string.Join(" AND ", notLikeClauses) + ")";
+            }
 
             return where;
         }

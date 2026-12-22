@@ -76,7 +76,12 @@ namespace Dia_CoreAPI.Controllers.Reports.Utility
         {
             try
             {
-                var result = await _service.ImportStockTellyAsync(importData?.ImportFile, UserTypeId, CompanyId);
+                var result = await _service.ImportStockTellyAsync(
+                    importData?.ImportFile,
+                    importData?.Filters,
+                    importData?.LotNo,
+                    UserTypeId,
+                    CompanyId);
                 if (!result.Success && string.Equals(result.Data?.ToString(), "You are not authorized to perform this task.", StringComparison.Ordinal))
                     return StatusCode(403, new { success = false, Data = result.Data });
 
