@@ -33,6 +33,7 @@ namespace Dia_CoreAPI.DTOs.StockAccount
         public float AskingINRAmt { get; set; } // askinginramt
         public string? PublicCommnets { get; set; } // Description
         public string? StoneTypes { get; set; }
+        public string? CertificateNo { get; set; }
     }
 
     public class PItemMasterDto
@@ -50,5 +51,7 @@ namespace Dia_CoreAPI.DTOs.StockAccount
         public float Weight { get; set; }
         public float MRP { get; set; }
         public float PurchaseAmount { get; set; }
+        public string? Category { get; set; }
+        public string? ProductType { get; set; }
     }
 }

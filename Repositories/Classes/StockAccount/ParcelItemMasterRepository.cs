@@ -23,7 +23,38 @@ namespace Dia_CoreAPI.Repositories.Classes.StockAccount
             param.Add("@PageNo", "1");
             param.Add("@where", whereClause);
 
-            return await _sqlDataAccess.SelectDataFromSP<PItemMasterDto>("GetItemDataUsingPageNo", param, companyId);
+            var items = (await _sqlDataAccess.SelectDataFromSP<PItemMasterDto>("GetItemDataUsingPageNo", param, companyId)).ToList();
+            if (items.Count == 0)
+                return items;
+
+            // Enrich Stock Type (Category) and Grown / Process Type (ProductType) via existing SP without altering DB SPs
+            // Note: Do not include DeleteFlag in @where because dbo.CorrectParameter strips "DELETE" -> "FLAG"
+            var metaParam = new Dictionary<string, object>
+            {
+                { "@where", whereClause }
+            };
+            var metaRows = await _sqlDataAccess.SelectDataFromSP<ItemClassificationRow>("GetItemDataForEdit", metaParam, companyId);
+            var metaByCode = metaRows
+                .GroupBy(m => m.ItemCode)
+                .ToDictionary(g => g.Key, g => g.First());
+
+            foreach (var item in items)
+            {
+                if (metaByCode.TryGetValue(item.ItemCode, out var meta))
+                {
+                    item.Category = meta.Category;
+                    item.ProductType = meta.ProductType;
+                }
+            }
+
+            return items;
+        }
+
+        private class ItemClassificationRow
+        {
+            public int ItemCode { get; set; }
+            public string? Category { get; set; }
+            public string? ProductType { get; set; }
         }
 
         public async Task<IEnumerable<BasicDataDto>> GetItemMasterDropdownAsync(string companyId)
@@ -98,6 +129,7 @@ namespace Dia_CoreAPI.Repositories.Classes.StockAccount
             param.Add("@PublicRemarks", model.PublicCommnets ?? "");
             int singlePcs = string.Equals(model.StoneTypes, "Single", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
             param.Add("@SinglePcs", singlePcs);
+            param.Add("@CertificateNo", model.CertificateNo ?? "");
             param.Add("@CompanyID", int.Parse(companyId));
             param.Add("@ActionType", actionType);
 
