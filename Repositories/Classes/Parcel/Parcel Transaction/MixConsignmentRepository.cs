@@ -163,6 +163,29 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
 
             NormalizeHeader(header);
 
+            // Guard against legacy/corrupt rows saved with StockCurrencyRate = 0 or BaseRate = 0
+            if (header.CurCode > 0 && (header.BaseRate <= 0 || header.SBaseRate <= 0))
+            {
+                if (header.BaseRate <= 0)
+                {
+                    var mRateStr = await _sqlDataAccess.SelectDataFromSPSingle<string>(
+                        "GetCurrencyDetail",
+                        new Dictionary<string, object> { { "@Type", "McurBaseRate" }, { "@Where", header.CurCode.ToString() } },
+                        companyId);
+                    header.BaseRate = float.TryParse(mRateStr, out var mRate) && mRate > 0 ? mRate : 1f;
+                    header.MasterCurrencyRate = header.BaseRate;
+                }
+                if (header.SBaseRate <= 0)
+                {
+                    var sRateStr = await _sqlDataAccess.SelectDataFromSPSingle<string>(
+                        "GetCurrencyDetail",
+                        new Dictionary<string, object> { { "@Type", "ScurBaseRate" }, { "@Where", header.CurCode.ToString() } },
+                        companyId);
+                    header.SBaseRate = float.TryParse(sRateStr, out var sRate) && sRate > 0 ? sRate : 1f;
+                    header.StockCurrencyRate = header.SBaseRate;
+                }
+            }
+
             var itemParams = new Dictionary<string, object>
             {
                 { "@Where", $" AND InvCode = {id}" }
@@ -197,6 +220,17 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                 header.SGSTAmt = header.SGSTAmount;
             if (header.IGSTAmt == 0 && header.IGSTAmount != 0)
                 header.IGSTAmt = header.IGSTAmount;
+
+            // MVC Edit binds MasterCurrencyRate / StockCurrencyRate from GetSalepurRecord
+            if (header.MasterCurrencyRate != 0)
+                header.BaseRate = header.MasterCurrencyRate;
+            else if (header.BaseRate != 0)
+                header.MasterCurrencyRate = header.BaseRate;
+
+            if (header.StockCurrencyRate != 0)
+                header.SBaseRate = header.StockCurrencyRate;
+            else if (header.SBaseRate != 0)
+                header.StockCurrencyRate = header.SBaseRate;
 
             if (string.IsNullOrWhiteSpace(header.Description) && !string.IsNullOrWhiteSpace(header.InvDisc))
                 header.Description = header.InvDisc;
@@ -577,8 +611,8 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
 
                         int MaxSPCode;
 
-                        if (string.Equals(salePur.Mode, "consignment", StringComparison.OrdinalIgnoreCase)
-                            || string.Equals(salePur.Mode, "MemoIn", StringComparison.OrdinalIgnoreCase))
+                        // Never insert a duplicate entry when editing an existing consignment record (Code > 0)
+                        if (Code <= 0 && string.Equals(salePur.Mode, "consignment", StringComparison.OrdinalIgnoreCase))
                         {
                             int MaxInvNo;
                             string InvnoStr = await ExecuteCommonDataScalarAsync(conn, trans, "Inv", " And TrnType=''CMemoIn'' ");
@@ -1719,8 +1753,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                     }
                 }
 
-                if (string.Equals(salePur.Mode, "consignment", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(salePur.Mode, "MemoIn", StringComparison.OrdinalIgnoreCase))
+                if (salePur.Code <= 0 && string.Equals(salePur.Mode, "consignment", StringComparison.OrdinalIgnoreCase))
                 {
                     using (var cmd = new SqlCommand("SP_UpdateonsignmentDetails", conn, trans))
                     {
