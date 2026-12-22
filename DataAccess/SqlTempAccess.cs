@@ -1688,5 +1688,14 @@ namespace Dia_CoreAPI.DataAccess
             return (Convert.ToInt32(row.ItemCode), specs);
         }
 
+        public List<Dia_CoreAPI.DTOs.Masters.JewMetalPurityMaster> GetJewMetalPurityList()
+        {
+            const string sql = "EXEC [GetALLMasterList] @Type = 'JewMetalPurity', @Where = ''";
+            return _connection.Query<Dia_CoreAPI.DTOs.Masters.JewMetalPurityMaster>(
+                sql,
+                transaction: _transaction,
+                commandTimeout: CommandTimeoutSeconds).ToList();
+        }
+
     }
 }
