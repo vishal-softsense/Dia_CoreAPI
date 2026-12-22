@@ -26,6 +26,8 @@ namespace Dia_CoreAPI.DTOs.StockAccount
         public string? ClarityId { get; set; }
         public float Weight { get; set; }
         public float MRP { get; set; }
+        public string? Category { get; set; }
+        public string? ProductType { get; set; }
     }
 
     public class SolitaireItemMasterDto
