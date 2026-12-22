@@ -33,6 +33,7 @@ namespace Dia_CoreAPI.DTOs.StockAccount
         public float AskingINRAmt { get; set; } // askinginramt
         public string? PublicCommnets { get; set; } // Description
         public string? StoneTypes { get; set; }
+        public string? CertificateNo { get; set; }
     }
 
     public class PItemMasterDto
