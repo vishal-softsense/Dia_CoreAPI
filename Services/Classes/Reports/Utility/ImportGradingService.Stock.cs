@@ -796,6 +796,7 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
             {
                 // Cache TabItemMaster lookups per unique DiamondLotNo so repeated lots hit SQL only once
                 var lotSpecsCache = new Dictionary<string, (int ItemCode, Dia_CoreAPI.DTOs.StockAccount.LotNoDataJew? Specs)>(StringComparer.OrdinalIgnoreCase);
+                var metalPurityList = sql.GetJewMetalPurityList();
 
                 var groups = nonEmptyRows.GroupBy(r => Col(r, "StockId").Trim(), StringComparer.OrdinalIgnoreCase);
                 foreach (var group in groups)
@@ -819,7 +820,27 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                     var grossWeight = ColDbl(first, "GrossWeight");
                     var calculatedNetWeight = Math.Abs((diamondCarats / 5) - grossWeight);
                     var metalRate = ColDbl(first, "MetalRate");
+                    var metalType = Col(first, "MetalType").Trim();
+                    var purity = Col(first, "Purity").Trim();
                     var purityRatio = ColDbl(first, "PureRatio");
+
+                    // Dual Purity <-> PureRatio resolution:
+                    // 1) If Excel leaves Purity blank/null and supplies PureRatio, resolve Purity from master.
+                    // 2) If Excel supplies Purity and omits PureRatio (<= 0), resolve PureRatio from master.
+                    if (string.IsNullOrWhiteSpace(purity) && purityRatio > 0)
+                    {
+                        purity = Dia_CoreAPI.Utilities.PurityRatioHelper.ResolvePurityByRatio(metalPurityList, metalType, purityRatio);
+                    }
+                    else if (!string.IsNullOrWhiteSpace(purity))
+                    {
+                        var (canonicalPurity, resolvedRatio) = Dia_CoreAPI.Utilities.PurityRatioHelper.ResolveRatioByPurity(
+                            metalPurityList, metalType, purity);
+                        if (!string.IsNullOrWhiteSpace(canonicalPurity))
+                            purity = canonicalPurity;
+                        if (purityRatio <= 0 && resolvedRatio > 0)
+                            purityRatio = resolvedRatio;
+                    }
+
                     var metalAmount = metalRate * calculatedNetWeight * purityRatio;
 
                     // MVC: OtherCharges = Round(CostAmount * OtherPer * 100 / 100, 2)
@@ -853,10 +874,10 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                             subcategory: Col(first, "SubCategory"),
                             jewsize: Col(first, "JewSize"),
                             JewCertificateNo: Col(first, "JewCertNo"),
-                            metaltype: Col(first, "MetalType"),
+                            metaltype: metalType,
                             color: Col(first, "Color"),
-                            purity: Col(first, "Purity"),
-                            pureratio: ColDbl(first, "PureRatio"),
+                            purity: purity,
+                            pureratio: purityRatio,
                             grossweight: ColDbl(first, "GrossWeight"),
                             netweight: calculatedNetWeight,
                             metalpricegm: ColDbl(first, "MetalRate"),
@@ -916,10 +937,10 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                             subcategory: Col(first, "SubCategory"),
                             jewsize: Col(first, "JewSize"),
                             JewCertificateNo: Col(first, "JewCertNo"),
-                            metaltype: Col(first, "MetalType"),
+                            metaltype: metalType,
                             color: Col(first, "Color"),
-                            purity: Col(first, "Purity"),
-                            pureratio: ColDbl(first, "PureRatio"),
+                            purity: purity,
+                            pureratio: purityRatio,
                             grossweight: ColDbl(first, "GrossWeight"),
                             netweight: calculatedNetWeight,
                             metalpricegm: ColDbl(first, "MetalRate"),

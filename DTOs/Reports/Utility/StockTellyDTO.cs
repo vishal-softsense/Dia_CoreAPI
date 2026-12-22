@@ -25,6 +25,8 @@ namespace Dia_CoreAPI.DTOs.Reports.Utility
         public List<string>? Color { get; set; }
         public List<string>? Size { get; set; }
         public List<string>? Clarity { get; set; }
+        public string? Filters { get; set; }
+        public string? LotNo { get; set; }
         public float BackPer { get; set; }
         public float BackPlusMinus { get; set; }
         public float RatePer { get; set; }
@@ -46,6 +48,8 @@ namespace Dia_CoreAPI.DTOs.Reports.Utility
     public class StockTellyImportDto
     {
         public IFormFile? ImportFile { get; set; }
+        public string? Filters { get; set; }
+        public string? LotNo { get; set; }
     }
 
     public class StocktellyEntryDto
@@ -68,5 +72,7 @@ namespace Dia_CoreAPI.DTOs.Reports.Utility
     {
         public List<StocktellyEntryDto>? spList { get; set; }
         public List<StocktellyEntryDto>? spList1 { get; set; }
+        public string? Filters { get; set; }
+        public string? LotNo { get; set; }
     }
 }
