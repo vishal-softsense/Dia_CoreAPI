@@ -793,13 +793,29 @@ namespace Dia_CoreAPI.Services.Classes
             byte[]? logoBytes)
         {
             const int itemsPerPage = 7;
-            int overflowThreshold = showPaymentInstructions ? 5 : 7;
-            int totalItems = rows.Count;
-            int totalPages = Math.Max(1, (int)Math.Ceiling((double)totalItems / itemsPerPage));
-            int itemsOnLastPage = totalItems % itemsPerPage;
-            if (itemsOnLastPage == 0 && totalItems > 0) itemsOnLastPage = itemsPerPage;
-            bool overflowTotals = itemsOnLastPage >= overflowThreshold;
-            int totalRenderPages = overflowTotals ? totalPages + 1 : totalPages;
+            int maxLastPageItems = showPaymentInstructions ? 5 : 7;
+            var pageSlices = new List<(int StartIndex, List<JewPdfRow> Items)>();
+            if (rows.Count == 0)
+            {
+                pageSlices.Add((0, new List<JewPdfRow>()));
+            }
+            else
+            {
+                int idx = 0;
+                while (idx < rows.Count)
+                {
+                    int remaining = rows.Count - idx;
+                    if (remaining <= maxLastPageItems)
+                    {
+                        pageSlices.Add((idx, rows.Skip(idx).ToList()));
+                        break;
+                    }
+                    int take = remaining <= itemsPerPage ? maxLastPageItems : itemsPerPage;
+                    pageSlices.Add((idx, rows.Skip(idx).Take(take).ToList()));
+                    idx += take;
+                }
+            }
+            int totalRenderPages = pageSlices.Count;
 
             int dec = company.AmountDecimals;
             int totalPcs = rows.Sum(r => r.Pcs);
@@ -824,11 +840,9 @@ namespace Dia_CoreAPI.Services.Classes
                 for (int pageIdx = 0; pageIdx < totalRenderPages; pageIdx++)
                 {
                     int pIdx = pageIdx;
-                    bool isOverflowPage = overflowTotals && pIdx == totalRenderPages - 1;
-                    bool isLastDataPage = pIdx == totalPages - 1;
-                    bool showTotals = isOverflowPage || (!overflowTotals && isLastDataPage);
-                    int skip = isOverflowPage ? totalItems : pIdx * itemsPerPage;
-                    var pageItems = rows.Skip(skip).Take(itemsPerPage).ToList();
+                    bool showTotals = pIdx == totalRenderPages - 1;
+                    int skip = pageSlices[pIdx].StartIndex;
+                    var pageItems = pageSlices[pIdx].Items;
 
                     container.Page(page =>
                     {
@@ -906,17 +920,17 @@ namespace Dia_CoreAPI.Services.Classes
                                 {
                                     if (showStatusColumns)
                                     {
-                                        cols.RelativeColumn(4f);    // Sr No
-                                        cols.RelativeColumn(8.5f);  // ITEM
-                                        cols.RelativeColumn(10.5f); // Stock ID
+                                        cols.RelativeColumn(5f);    // Sr No
+                                        cols.RelativeColumn(8f);    // ITEM
+                                        cols.RelativeColumn(10f);   // Stock ID
                                         cols.RelativeColumn(4f);    // PCS
-                                        cols.RelativeColumn(11.5f); // WT.
-                                        cols.RelativeColumn(19f);   // DESCRIPTION
-                                        cols.RelativeColumn(10f);   // Price/Carat
+                                        cols.RelativeColumn(11f);   // WT.
+                                        cols.RelativeColumn(20.5f); // DESCRIPTION
+                                        cols.RelativeColumn(10.5f); // Price/Carat
                                         cols.RelativeColumn(11.5f); // Amount
-                                        cols.RelativeColumn(8f);    // Status
-                                        cols.RelativeColumn(6.5f);  // SpCts
-                                        cols.RelativeColumn(6.5f);  // RtnCts
+                                        cols.RelativeColumn(7.5f);  // Status
+                                        cols.RelativeColumn(6f);    // SpCts
+                                        cols.RelativeColumn(6f);    // RtnCts
                                     }
                                     else
                                     {
@@ -1011,20 +1025,19 @@ namespace Dia_CoreAPI.Services.Classes
                                     }
                                 }
 
-                                if (showTotals && !isOverflowPage)
                                 {
-                                    int targetRows = showPaymentInstructions ? 4 : 6;
+                                    int targetRows = showTotals ? maxLastPageItems : 9;
                                     int missingRows = Math.Max(0, targetRows - pageItems.Count);
                                     if (missingRows > 0)
                                     {
                                         int colCount = showStatusColumns ? 11 : 7;
-                                        float fillerHeight = missingRows * (showPaymentInstructions ? 44f : 56f);
+                                        float fillerHeight = missingRows * 46f;
                                         for (int cIdx = 0; cIdx < colCount; cIdx++)
                                         {
                                             var cell = table.Cell()
                                                 .BorderLeft(0.75f).BorderRight(0.75f)
                                                 .BorderColor("#555555");
-                                            if (showStatusColumns && cIdx >= 8)
+                                            if (!showTotals || (showStatusColumns && cIdx >= 8))
                                                 cell = cell.BorderBottom(0.75f).BorderColor("#555555");
                                             cell.MinHeight(fillerHeight).Text("");
                                         }
