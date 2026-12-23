@@ -652,6 +652,7 @@ namespace Dia_CoreAPI.Services.Classes
             var rows = items.Select(i => new JewPdfRow
             {
                 ImageBytes = i.ImageFullPath,
+                StockNo = i.StockNo ?? "",
                 Pcs = i.Pcs > 0 ? i.Pcs : i.Qty,
                 GrossWeight = i.GrossWeight,
                 TotalDiamondCarat = i.TotalDiamondCarat,
@@ -793,13 +794,29 @@ namespace Dia_CoreAPI.Services.Classes
             byte[]? logoBytes)
         {
             const int itemsPerPage = 7;
-            int overflowThreshold = showPaymentInstructions ? 5 : 7;
-            int totalItems = rows.Count;
-            int totalPages = Math.Max(1, (int)Math.Ceiling((double)totalItems / itemsPerPage));
-            int itemsOnLastPage = totalItems % itemsPerPage;
-            if (itemsOnLastPage == 0 && totalItems > 0) itemsOnLastPage = itemsPerPage;
-            bool overflowTotals = itemsOnLastPage >= overflowThreshold;
-            int totalRenderPages = overflowTotals ? totalPages + 1 : totalPages;
+            int maxLastPageItems = showPaymentInstructions ? 5 : 7;
+            var pageSlices = new List<(int StartIndex, List<JewPdfRow> Items)>();
+            if (rows.Count == 0)
+            {
+                pageSlices.Add((0, new List<JewPdfRow>()));
+            }
+            else
+            {
+                int idx = 0;
+                while (idx < rows.Count)
+                {
+                    int remaining = rows.Count - idx;
+                    if (remaining <= maxLastPageItems)
+                    {
+                        pageSlices.Add((idx, rows.Skip(idx).ToList()));
+                        break;
+                    }
+                    int take = remaining <= itemsPerPage ? maxLastPageItems : itemsPerPage;
+                    pageSlices.Add((idx, rows.Skip(idx).Take(take).ToList()));
+                    idx += take;
+                }
+            }
+            int totalRenderPages = pageSlices.Count;
 
             int dec = company.AmountDecimals;
             int totalPcs = rows.Sum(r => r.Pcs);
@@ -824,11 +841,9 @@ namespace Dia_CoreAPI.Services.Classes
                 for (int pageIdx = 0; pageIdx < totalRenderPages; pageIdx++)
                 {
                     int pIdx = pageIdx;
-                    bool isOverflowPage = overflowTotals && pIdx == totalRenderPages - 1;
-                    bool isLastDataPage = pIdx == totalPages - 1;
-                    bool showTotals = isOverflowPage || (!overflowTotals && isLastDataPage);
-                    int skip = isOverflowPage ? totalItems : pIdx * itemsPerPage;
-                    var pageItems = rows.Skip(skip).Take(itemsPerPage).ToList();
+                    bool showTotals = pIdx == totalRenderPages - 1;
+                    int skip = pageSlices[pIdx].StartIndex;
+                    var pageItems = pageSlices[pIdx].Items;
 
                     container.Page(page =>
                     {
@@ -906,27 +921,28 @@ namespace Dia_CoreAPI.Services.Classes
                                 {
                                     if (showStatusColumns)
                                     {
-                                        cols.RelativeColumn(4f);    // Sr No
-                                        cols.RelativeColumn(8.5f);  // ITEM
-                                        cols.RelativeColumn(10.5f); // Stock ID
+                                        cols.RelativeColumn(5f);    // Sr No
+                                        cols.RelativeColumn(8f);    // ITEM
+                                        cols.RelativeColumn(10f);   // Stock ID
                                         cols.RelativeColumn(4f);    // PCS
-                                        cols.RelativeColumn(11.5f); // WT.
-                                        cols.RelativeColumn(19f);   // DESCRIPTION
-                                        cols.RelativeColumn(10f);   // Price/Carat
+                                        cols.RelativeColumn(11f);   // WT.
+                                        cols.RelativeColumn(20.5f); // DESCRIPTION
+                                        cols.RelativeColumn(10.5f); // Price/Carat
                                         cols.RelativeColumn(11.5f); // Amount
-                                        cols.RelativeColumn(8f);    // Status
-                                        cols.RelativeColumn(6.5f);  // SpCts
-                                        cols.RelativeColumn(6.5f);  // RtnCts
+                                        cols.RelativeColumn(7.5f);  // Status
+                                        cols.RelativeColumn(6f);    // SpCts
+                                        cols.RelativeColumn(6f);    // RtnCts
                                     }
                                     else
                                     {
-                                        cols.RelativeColumn(6.5f);  // Sr No
-                                        cols.RelativeColumn(12f);   // ITEM
-                                        cols.RelativeColumn(6f);    // PCS
-                                        cols.RelativeColumn(13.5f); // WT.
-                                        cols.RelativeColumn(33f);   // DESCRIPTION
-                                        cols.RelativeColumn(14f);   // Price/Carat
-                                        cols.RelativeColumn(15f);   // Amount
+                                        cols.RelativeColumn(5.5f);  // Sr No
+                                        cols.RelativeColumn(10.5f); // ITEM
+                                        cols.RelativeColumn(12.5f); // Stock ID
+                                        cols.RelativeColumn(5f);    // PCS
+                                        cols.RelativeColumn(13f);   // WT.
+                                        cols.RelativeColumn(27.5f); // DESCRIPTION
+                                        cols.RelativeColumn(12.5f); // Price/Carat
+                                        cols.RelativeColumn(13.5f); // Amount
                                     }
                                 });
 
@@ -938,7 +954,7 @@ namespace Dia_CoreAPI.Services.Classes
                                 {
                                     var headers = showStatusColumns
                                         ? new[] { "Sr No", "ITEM", "Stock ID", "PCS", "WT.", "DESCRIPTION", "Price/Carat", amountHeader, "Status", "SpCts", "RtnCts" }
-                                        : new[] { "Sr No", "ITEM", "PCS", "WT.", "DESCRIPTION", "Price/Carat", amountHeader };
+                                        : new[] { "Sr No", "ITEM", "Stock ID", "PCS", "WT.", "DESCRIPTION", "Price/Carat", amountHeader };
                                     float hFont = showStatusColumns ? 6.6f : 7.6f;
                                     foreach (var hdr in headers)
                                         h.Cell().Element(Th).Text(hdr).Bold().FontSize(hFont);
@@ -970,8 +986,7 @@ namespace Dia_CoreAPI.Services.Classes
                                             imgCell.Text("");
                                         }
                                     });
-                                    if (showStatusColumns)
-                                        table.Cell().Element(Td).AlignCenter().Text(item.StockNo).FontSize(7.2f);
+                                    table.Cell().Element(Td).AlignCenter().Text(item.StockNo).FontSize(7.2f);
                                     table.Cell().Element(Td).AlignRight().Text(item.Pcs > 0 ? item.Pcs.ToString(CultureInfo.InvariantCulture) : "-").FontSize(7.6f);
                                     table.Cell().Element(Td).Column(wc =>
                                     {
@@ -1011,20 +1026,19 @@ namespace Dia_CoreAPI.Services.Classes
                                     }
                                 }
 
-                                if (showTotals && !isOverflowPage)
                                 {
-                                    int targetRows = showPaymentInstructions ? 4 : 6;
+                                    int targetRows = showTotals ? maxLastPageItems : 9;
                                     int missingRows = Math.Max(0, targetRows - pageItems.Count);
                                     if (missingRows > 0)
                                     {
-                                        int colCount = showStatusColumns ? 11 : 7;
-                                        float fillerHeight = missingRows * (showPaymentInstructions ? 44f : 56f);
+                                        int colCount = showStatusColumns ? 11 : 8;
+                                        float fillerHeight = missingRows * 46f;
                                         for (int cIdx = 0; cIdx < colCount; cIdx++)
                                         {
                                             var cell = table.Cell()
                                                 .BorderLeft(0.75f).BorderRight(0.75f)
                                                 .BorderColor("#555555");
-                                            if (showStatusColumns && cIdx >= 8)
+                                            if (!showTotals || (showStatusColumns && cIdx >= 8))
                                                 cell = cell.BorderBottom(0.75f).BorderColor("#555555");
                                             cell.MinHeight(fillerHeight).Text("");
                                         }
@@ -1036,8 +1050,7 @@ namespace Dia_CoreAPI.Services.Classes
                                     // Sub Total row
                                     table.Cell().Element(TdTot).Text("");
                                     table.Cell().Element(TdTot).Text("");
-                                    if (showStatusColumns)
-                                        table.Cell().Element(TdTot).Text("");
+                                    table.Cell().Element(TdTot).Text("");
                                     table.Cell().Element(TdTot).AlignRight().Text(totalPcs > 0 ? totalPcs.ToString(CultureInfo.InvariantCulture) : "-").Bold().FontSize(8.2f);
                                     table.Cell().Element(TdTot).Text("");
                                     table.Cell().ColumnSpan(2).Element(TdTot).Row(tr =>
@@ -1050,7 +1063,7 @@ namespace Dia_CoreAPI.Services.Classes
                                         table.Cell().ColumnSpan(3).Text("");
 
                                     // Charges / Discount / TOTAL row
-                                    table.Cell().ColumnSpan(showStatusColumns ? 7u : 6u).Element(TdTot).AlignRight().Column(sc =>
+                                    table.Cell().ColumnSpan(7u).Element(TdTot).AlignRight().Column(sc =>
                                     {
                                         sc.Item().AlignRight().Text("Charges").FontSize(7.8f);
                                         sc.Item().PaddingTop(2).AlignRight().Text("Discount").FontSize(7.8f);
@@ -1709,16 +1722,16 @@ namespace Dia_CoreAPI.Services.Classes
                             {
                                 table.ColumnsDefinition(cols =>
                                 {
-                                    cols.RelativeColumn(5);   // Sr No
-                                    cols.RelativeColumn(7);   // ITEM
-                                    cols.RelativeColumn(9);   // MemoNo
-                                    cols.RelativeColumn(10);  // Stock #
-                                    cols.RelativeColumn(7);   // QTY
-                                    cols.RelativeColumn(9);   // WT.
-                                    cols.RelativeColumn(9);   // TDC
-                                    cols.RelativeColumn(20);  // DESCRIPTION
-                                    cols.RelativeColumn(12);  // Price/Carat
-                                    cols.RelativeColumn(12);  // Amount
+                                    cols.RelativeColumn(5.5f);  // Sr No
+                                    cols.RelativeColumn(5.5f);  // ITEM
+                                    cols.RelativeColumn(8f);    // MemoNo
+                                    cols.RelativeColumn(17.5f); // Stock #
+                                    cols.RelativeColumn(4.5f);  // QTY
+                                    cols.RelativeColumn(7.5f);  // WT.
+                                    cols.RelativeColumn(5.5f);  // TDC
+                                    cols.RelativeColumn(22f);   // DESCRIPTION
+                                    cols.RelativeColumn(11.5f); // Price/Carat
+                                    cols.RelativeColumn(12.5f); // Amount
                                 });
 
                                 IContainer Th(IContainer c) => c.Background("#BFBFBF").Border(0.75f).BorderColor(Colors.Black).Padding(3.5f).AlignCenter().AlignMiddle();
