@@ -629,6 +629,7 @@ namespace Dia_CoreAPI.Services.Classes
         private sealed class JewPdfRow
         {
             public byte[]? ImageBytes { get; set; }
+            public string StockNo { get; set; } = "";
             public int Pcs { get; set; }
             public double? GrossWeight { get; set; }
             public double? TotalDiamondCarat { get; set; }
@@ -716,6 +717,7 @@ namespace Dia_CoreAPI.Services.Classes
             var rows = items.Select(i => new JewPdfRow
             {
                 ImageBytes = i.ImageFullPath,
+                StockNo = i.StockNo ?? "",
                 Pcs = i.Qty,
                 GrossWeight = i.GrossWeight,
                 TotalDiamondCarat = i.TotalDiamondCarat,
@@ -904,16 +906,17 @@ namespace Dia_CoreAPI.Services.Classes
                                 {
                                     if (showStatusColumns)
                                     {
-                                        cols.RelativeColumn(5f);    // Sr No
-                                        cols.RelativeColumn(9.5f);  // ITEM
-                                        cols.RelativeColumn(4.5f);  // PCS
-                                        cols.RelativeColumn(12.5f); // WT.
-                                        cols.RelativeColumn(21f);   // DESCRIPTION
-                                        cols.RelativeColumn(11f);   // Price/Carat
-                                        cols.RelativeColumn(13f);   // Amount
-                                        cols.RelativeColumn(8.5f);  // Status
-                                        cols.RelativeColumn(7.5f);  // SpCts
-                                        cols.RelativeColumn(7.5f);  // RtnCts
+                                        cols.RelativeColumn(4f);    // Sr No
+                                        cols.RelativeColumn(8.5f);  // ITEM
+                                        cols.RelativeColumn(10.5f); // Stock ID
+                                        cols.RelativeColumn(4f);    // PCS
+                                        cols.RelativeColumn(11.5f); // WT.
+                                        cols.RelativeColumn(19f);   // DESCRIPTION
+                                        cols.RelativeColumn(10f);   // Price/Carat
+                                        cols.RelativeColumn(11.5f); // Amount
+                                        cols.RelativeColumn(8f);    // Status
+                                        cols.RelativeColumn(6.5f);  // SpCts
+                                        cols.RelativeColumn(6.5f);  // RtnCts
                                     }
                                     else
                                     {
@@ -934,9 +937,9 @@ namespace Dia_CoreAPI.Services.Classes
                                 table.Header(h =>
                                 {
                                     var headers = showStatusColumns
-                                        ? new[] { "Sr No", "ITEM", "PCS", "WT.", "DESCRIPTION", "Price/Carat", amountHeader, "Status", "SpCts", "RtnCts" }
+                                        ? new[] { "Sr No", "ITEM", "Stock ID", "PCS", "WT.", "DESCRIPTION", "Price/Carat", amountHeader, "Status", "SpCts", "RtnCts" }
                                         : new[] { "Sr No", "ITEM", "PCS", "WT.", "DESCRIPTION", "Price/Carat", amountHeader };
-                                    float hFont = showStatusColumns ? 7.0f : 7.6f;
+                                    float hFont = showStatusColumns ? 6.6f : 7.6f;
                                     foreach (var hdr in headers)
                                         h.Cell().Element(Th).Text(hdr).Bold().FontSize(hFont);
                                 });
@@ -967,6 +970,8 @@ namespace Dia_CoreAPI.Services.Classes
                                             imgCell.Text("");
                                         }
                                     });
+                                    if (showStatusColumns)
+                                        table.Cell().Element(Td).AlignCenter().Text(item.StockNo).FontSize(7.2f);
                                     table.Cell().Element(Td).AlignRight().Text(item.Pcs > 0 ? item.Pcs.ToString(CultureInfo.InvariantCulture) : "-").FontSize(7.6f);
                                     table.Cell().Element(Td).Column(wc =>
                                     {
@@ -993,7 +998,14 @@ namespace Dia_CoreAPI.Services.Classes
 
                                     if (showStatusColumns)
                                     {
-                                        table.Cell().Element(Td).AlignCenter().Text(item.Status).FontSize(7.4f);
+                                        var statusColor = string.Equals(item.Status, "Sold", StringComparison.OrdinalIgnoreCase)
+                                            ? Colors.Purple.Medium
+                                            : string.Equals(item.Status, "Return", StringComparison.OrdinalIgnoreCase)
+                                                ? Colors.Red.Medium
+                                                : string.Equals(item.Status, "Sold+Return", StringComparison.OrdinalIgnoreCase)
+                                                    ? Colors.Green.Medium
+                                                    : Colors.Black;
+                                        table.Cell().Element(Td).AlignCenter().Text(item.Status).FontSize(7.4f).FontColor(statusColor);
                                         table.Cell().Element(Td).AlignRight().Text(FormatMoney(item.SpCarats, 2)).FontSize(7.4f).FontColor(Colors.Purple.Medium);
                                         table.Cell().Element(Td).AlignRight().Text(FormatMoney(item.ReturnCarats, 2)).FontSize(7.4f).FontColor(Colors.Red.Medium);
                                     }
@@ -1005,14 +1017,14 @@ namespace Dia_CoreAPI.Services.Classes
                                     int missingRows = Math.Max(0, targetRows - pageItems.Count);
                                     if (missingRows > 0)
                                     {
-                                        int colCount = showStatusColumns ? 10 : 7;
+                                        int colCount = showStatusColumns ? 11 : 7;
                                         float fillerHeight = missingRows * (showPaymentInstructions ? 44f : 56f);
                                         for (int cIdx = 0; cIdx < colCount; cIdx++)
                                         {
                                             var cell = table.Cell()
                                                 .BorderLeft(0.75f).BorderRight(0.75f)
                                                 .BorderColor("#555555");
-                                            if (showStatusColumns && cIdx >= 7)
+                                            if (showStatusColumns && cIdx >= 8)
                                                 cell = cell.BorderBottom(0.75f).BorderColor("#555555");
                                             cell.MinHeight(fillerHeight).Text("");
                                         }
@@ -1024,6 +1036,8 @@ namespace Dia_CoreAPI.Services.Classes
                                     // Sub Total row
                                     table.Cell().Element(TdTot).Text("");
                                     table.Cell().Element(TdTot).Text("");
+                                    if (showStatusColumns)
+                                        table.Cell().Element(TdTot).Text("");
                                     table.Cell().Element(TdTot).AlignRight().Text(totalPcs > 0 ? totalPcs.ToString(CultureInfo.InvariantCulture) : "-").Bold().FontSize(8.2f);
                                     table.Cell().Element(TdTot).Text("");
                                     table.Cell().ColumnSpan(2).Element(TdTot).Row(tr =>
@@ -1036,7 +1050,7 @@ namespace Dia_CoreAPI.Services.Classes
                                         table.Cell().ColumnSpan(3).Text("");
 
                                     // Charges / Discount / TOTAL row
-                                    table.Cell().ColumnSpan(6).Element(TdTot).AlignRight().Column(sc =>
+                                    table.Cell().ColumnSpan(showStatusColumns ? 7u : 6u).Element(TdTot).AlignRight().Column(sc =>
                                     {
                                         sc.Item().AlignRight().Text("Charges").FontSize(7.8f);
                                         sc.Item().PaddingTop(2).AlignRight().Text("Discount").FontSize(7.8f);
