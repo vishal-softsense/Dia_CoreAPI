@@ -81,7 +81,7 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
             }
 
             return saved > 0
-                ? new ImportGradingResult(true, "GIA Data Upload Succesfull.")
+                ? new ImportGradingResult(true, FormatUploadSummary("GIA Data", saved))
                 : new ImportGradingResult(false, "GIA File is not valid.");
         }
 
@@ -154,7 +154,7 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
             }
 
             return saved > 0
-                ? new ImportGradingResult(true, "IGI Data Upload Succesfull.")
+                ? new ImportGradingResult(true, FormatUploadSummary("IGI Data", saved))
                 : new ImportGradingResult(false, "IGI File is not valid.");
         }
 
@@ -212,7 +212,7 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
             }
 
             return saved > 0
-                ? new ImportGradingResult(true, "IGI Data Upload Succesfull.")
+                ? new ImportGradingResult(true, FormatUploadSummary("IGI Data", saved))
                 : new ImportGradingResult(false, "IGI File is not valid.");
         }
 
@@ -274,7 +274,7 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
             }
 
             return saved > 0
-                ? new ImportGradingResult(true, "Hrd Data Upload Succesfull.")
+                ? new ImportGradingResult(true, FormatUploadSummary("HRD Data", saved))
                 : new ImportGradingResult(false, "Hrd file is not valid.");
         }
 
@@ -324,7 +324,7 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
             }
 
             return saved > 0
-                ? new ImportGradingResult(true, "Hrd Data Upload Succesfull.")
+                ? new ImportGradingResult(true, FormatUploadSummary("HRD Data", saved))
                 : new ImportGradingResult(false, "Hrd file is not valid.");
         }
 
@@ -397,7 +397,7 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
             }
 
             return saved > 0
-                ? new ImportGradingResult(true, "Grader Data Upload Succesfull.")
+                ? new ImportGradingResult(true, FormatUploadSummary("Grader Data", saved))
                 : new ImportGradingResult(false, "Grader file is not valid.");
         }
 
@@ -410,6 +410,7 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                 return new ImportGradingResult(false, "Purchase file is not valid.");
 
             int companyID = ParseCompanyId(companyId);
+            int saved = 0;
             for (int i = 0; i < dt.Rows.Count; i++)
             {
                 if (string.IsNullOrEmpty(Cell(dt.Rows[i], 56)))
@@ -473,10 +474,13 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                     args.Status = dto.ChkReplace ? "Selected" : "";
                     args.UseFancyOnItemMaster = true;
                     await SaveLabAsync(companyId, args);
+                    saved++;
                 }
             }
 
-            return new ImportGradingResult(true, "Purchase Data Upload Succesfull.");
+            return saved > 0
+                ? new ImportGradingResult(true, FormatUploadSummary("Purchase Data", saved))
+                : new ImportGradingResult(false, "No records found in Purchase file.");
         }
 
         private async Task<ImportGradingResult> UpdateimagevideoInternalAsync(ImportGradingDTO dto, string companyId, string userId, string userTypeId)
@@ -488,18 +492,26 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
             if (dt.Columns.Count < 4 || dt.Columns[1].ColumnName != "Image")
                 return new ImportGradingResult(false, "Image/Video File is not valid.");
 
+            int updated = 0;
             for (int i = 0; i < dt.Rows.Count; i++)
             {
+                var lotNo = Cell(dt.Rows[i], 0).Trim();
+                if (string.IsNullOrEmpty(lotNo))
+                    continue;
+
                 await _repository.UpdateImageVideoPathAsync(
-                    Cell(dt.Rows[i], 0),
+                    lotNo,
                     Cell(dt.Rows[i], 1),
                     Cell(dt.Rows[i], 2),
                     Cell(dt.Rows[i], 3),
                     "Update",
                     companyId);
+                updated++;
             }
 
-            return new ImportGradingResult(true, "Image/Video Data Upload Succesfull.");
+            return updated > 0
+                ? new ImportGradingResult(true, FormatUploadSummary("Image/Video Data", updated))
+                : new ImportGradingResult(false, "No records found in Image/Video file.");
         }
 
         private async Task<ImportGradingResult> UpdateSizeIdsInternalAsync(string companyId, string userTypeId)
@@ -592,7 +604,7 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
             if (rowsUpdated == 0)
                 return new ImportGradingResult(false, "No records were updated. Please check the Lot Numbers in your file.");
 
-            return new ImportGradingResult(true, $"Asking Rate Upload Successful. {rowsUpdated} items updated.");
+            return new ImportGradingResult(true, $"Asking Rate Upload Successful.\n{rowsUpdated} {(rowsUpdated == 1 ? "item" : "items")} updated.");
         }
 
         private async Task<(bool Success, List<GradingListDto> Items, ImportGradingResult Error)> LoadLotAsync(string lotNo, string companyId, string missingMessage)
@@ -680,6 +692,15 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
             {
                 return (false, null, new ImportGradingResult(false, ex.Message));
             }
+        }
+
+        private static string FormatUploadSummary(string label, int count, string unit = "record")
+            => $"{label} Upload Successful.\n{count} {(count == 1 ? unit : unit + "s")} imported.";
+
+        private static string FormatMasterUploadSummary(string label, int inserted, int updated, string unit = "item")
+        {
+            int total = inserted + updated;
+            return $"{label} Upload Successful.\n{total} {(total == 1 ? unit : unit + "s")} imported ({inserted} inserted, {updated} updated).";
         }
 
         private static int ParseCompanyId(string companyId) => int.TryParse(companyId, out var id) ? id : 0;

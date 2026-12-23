@@ -110,6 +110,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Reports.Utility
             try
             {
                 sql.StartTransaction();
+                int savedCount = 0;
 
                 foreach (var from in request.spList)
                 {
@@ -135,6 +136,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Reports.Utility
                             true, false, 0, maxFItemCode, maxTItemCode,
                             from.FromPrice, from.ToPrice, 0, 0, 0, "",
                             userId, 0, 0, 0, 0, userName, companyId);
+                        savedCount++;
                     }
                     else if (qty < 0)
                     {
@@ -146,6 +148,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Reports.Utility
                             true, false, 0, maxTItemCode, maxFItemCode,
                             from.FromPrice, from.ToPrice, 0, 0, 0, "",
                             userId, 0, 0, 0, 0, userName, companyId);
+                        savedCount++;
                     }
                 }
 
@@ -173,6 +176,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Reports.Utility
                             true, false, 0, maxFItemCode, maxTItemCode,
                             to.FromPrice, to.ToPrice, 0, 0, 0, "",
                             userId, 0, 0, 0, 0, userName, companyId);
+                        savedCount++;
                     }
                     else if (qty < 0)
                     {
@@ -184,11 +188,12 @@ namespace Dia_CoreAPI.Repositories.Classes.Reports.Utility
                             true, false, 0, maxTItemCode, maxFItemCode,
                             to.FromPrice, to.ToPrice, 0, 0, 0, "",
                             userId, 0, 0, 0, 0, userName, companyId);
+                        savedCount++;
                     }
                 }
 
                 sql.CommitTransaction();
-                return (true, "Stock transactions saved successfully.");
+                return (true, $"Stock transactions saved successfully.\n{savedCount} {(savedCount == 1 ? "transaction" : "transactions")} saved.");
             }
             catch (Exception ex)
             {
