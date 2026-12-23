@@ -30,7 +30,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Jewellery.JewelleryReports
             {
                 if (show == "Sold")
                 {
-                    where += " And (CurStatus = ''Sold'' or Round((CONVERT(decimal(9,3),TotCarats + MemoIn )),3,1) = 0) ";
+                    where += " And CurStatus = ''Sold'' ";
                 }
                 else if (show == "Unsold")
                 {
