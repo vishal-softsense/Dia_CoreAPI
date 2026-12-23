@@ -51,5 +51,7 @@ namespace Dia_CoreAPI.DTOs.StockAccount
         public float Weight { get; set; }
         public float MRP { get; set; }
         public float PurchaseAmount { get; set; }
+        public string? Category { get; set; }
+        public string? ProductType { get; set; }
     }
 }

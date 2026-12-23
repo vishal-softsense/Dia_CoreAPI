@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Dia_CoreAPI.DataAccess;
 using Dia_CoreAPI.DTOs.StockAccount;
@@ -24,7 +25,38 @@ namespace Dia_CoreAPI.Repositories.Classes.StockAccount
             param.Add("@PageNo", "1");
             param.Add("@where", whereClause);
 
-            return await _sqlDataAccess.SelectDataFromSP<ItemMaster>("GetItemDataUsingPageNo", param, companyId);
+            var items = (await _sqlDataAccess.SelectDataFromSP<ItemMaster>("GetItemDataUsingPageNo", param, companyId)).ToList();
+            if (items.Count == 0)
+                return items;
+
+            // Enrich Stock Type (Category) and Process Type (ProductType) via existing SP without altering DB SPs
+            // Note: Do not include DeleteFlag in @where because dbo.CorrectParameter strips "DELETE" -> "FLAG"
+            var metaParam = new Dictionary<string, object>
+            {
+                { "@where", whereClause }
+            };
+            var metaRows = await _sqlDataAccess.SelectDataFromSP<ItemClassificationRow>("GetItemDataForEdit", metaParam, companyId);
+            var metaByCode = metaRows
+                .GroupBy(m => m.ItemCode)
+                .ToDictionary(g => g.Key, g => g.First());
+
+            foreach (var item in items)
+            {
+                if (metaByCode.TryGetValue(item.ItemCode, out var meta))
+                {
+                    item.Category = meta.Category;
+                    item.ProductType = meta.ProductType;
+                }
+            }
+
+            return items;
+        }
+
+        private class ItemClassificationRow
+        {
+            public int ItemCode { get; set; }
+            public string? Category { get; set; }
+            public string? ProductType { get; set; }
         }
 
         public async Task<IEnumerable<BasicDataDto>> ItemMasterDropDownAsync(string companyId)
