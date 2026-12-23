@@ -57,10 +57,30 @@ namespace Dia_CoreAPI.Repositories.Classes.Jewellery.JewelleryReports
         public async Task<IEnumerable<BasicDataDto>> GetJewStockIdListAsync(string searchby, string companyId)
         {
             string strWhere = "";
-            if (!string.IsNullOrEmpty(searchby))
+            if (!string.IsNullOrWhiteSpace(searchby))
             {
-                searchby = searchby.Replace("\r\n", ",").Replace("\n", ",");
-                strWhere += " AND Name IN (''" + searchby.Replace(",", "'',''") + "'') ";
+                var cleaned = searchby
+                    .Replace("\r\n", ",")
+                    .Replace("\n", ",")
+                    .Replace("\r", ",")
+                    .Trim();
+
+                var items = cleaned.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)
+                    .Select(i => i.Trim())
+                    .Where(i => !string.IsNullOrEmpty(i))
+                    .ToList();
+
+                if (items.Count == 1)
+                {
+                    string safeItem = items[0].Replace("'", "''''");
+                    strWhere += " AND (Name LIKE ''%" + safeItem + "%'' OR TextName LIKE ''%" + safeItem + "%'') ";
+                }
+                else if (items.Count > 1)
+                {
+                    string lotSep = "''" + "," + "''";
+                    string joined = string.Join(lotSep, items.Select(i => i.Replace("'", "''''")));
+                    strWhere += " AND Name IN (''" + joined + "'') ";
+                }
             }
 
             string sql = $@" EXEC [GetJewStockDropdown] @strWhere = '{strWhere}' ";
@@ -86,7 +106,43 @@ namespace Dia_CoreAPI.Repositories.Classes.Jewellery.JewelleryReports
         {
             var sql = $"EXEC [SP_JewStockRegisterReport] @Type = '{Type}', @StkIn = '{stkIn}', @StkOut = '{stkOut}', @WhereNew = '{WhereFilter}', @FromDate= '{FromDate}', @ToDate= '{ToDate}'";
             var rows = await _db.SelectDataAdoDynamic(sql, companyId);
-            return rows.Select(MapSpRow).ToList();
+            var list = rows.Select(MapSpRow).ToList();
+
+            var missingInvCodes = list
+                .Where(x => x.invcode > 0 && string.IsNullOrWhiteSpace(x.InvNo))
+                .Select(x => x.invcode)
+                .Distinct()
+                .ToList();
+
+            if (missingInvCodes.Count > 0)
+            {
+                var invMap = new Dictionary<long, string>();
+                foreach (var chunk in missingInvCodes.Chunk(500))
+                {
+                    var invSql = $"SELECT Code, InvNo FROM dbo.TabSalePur WHERE Code IN ({string.Join(",", chunk)}) AND ISNULL(DeleteFlag, 0) <> 1";
+                    var invRows = await _db.SelectDataAdoDynamic(invSql, companyId);
+                    foreach (var r in invRows)
+                    {
+                        var d = new Dictionary<string, object>((IDictionary<string, object>)r, StringComparer.OrdinalIgnoreCase);
+                        if (d.TryGetValue("Code", out var codeVal) && codeVal != null && codeVal != DBNull.Value
+                            && long.TryParse(Convert.ToString(codeVal, CultureInfo.InvariantCulture), out var code))
+                        {
+                            d.TryGetValue("InvNo", out var invVal);
+                            invMap[code] = invVal == null || invVal == DBNull.Value
+                                ? ""
+                                : Convert.ToString(invVal, CultureInfo.InvariantCulture) ?? "";
+                        }
+                    }
+                }
+
+                foreach (var item in list)
+                {
+                    if (item.invcode > 0 && string.IsNullOrWhiteSpace(item.InvNo) && invMap.TryGetValue(item.invcode, out var invNo))
+                        item.InvNo = invNo;
+                }
+            }
+
+            return list;
         }
 
         private static JewelleryStockHistoryReportDatatableDto MapSpRow(dynamic row)
@@ -161,6 +217,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Jewellery.JewelleryReports
             {
                 trncode = GetLong("trncode", "TrnCode"),
                 invcode = GetLong("invcode", "InvCode"),
+                InvNo = GetString("InvNo", "Invno", "invno"),
                 Itemcode = GetInt("Itemcode", "ItemCode"),
                 StockID = GetString("StockID", "stockID", "LotNo", "lotNo"),
                 TrnDate = GetString("TrnDate", "trndate"),
