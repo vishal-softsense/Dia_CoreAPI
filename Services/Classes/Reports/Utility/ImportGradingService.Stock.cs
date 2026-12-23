@@ -28,6 +28,8 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
             }
 
             int companyid = ParseCompanyId(companyId);
+            int inserted = 0;
+            int updated = 0;
             using var sql = await CreateSqlTempAsync(companyId);
             try
             {
@@ -175,6 +177,9 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                         stockCurrencyRate: CellFlt(dt.Rows[i], 18),
                         stockCurrencyAmount: CellFlt(dt.Rows[i], 19),
                         companyIdStr: companyId);
+
+                    if (action == "insert") inserted++;
+                    else updated++;
                 }
             }
             catch (Exception ex)
@@ -183,7 +188,7 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                 return new ImportGradingResult(false, "Error occurred during upload: " + ex.Message);
             }
 
-            return new ImportGradingResult(true, "Parcel Item Data Upload Succesfull.");
+            return new ImportGradingResult(true, FormatMasterUploadSummary("Parcel Item Data", inserted, updated));
         }
 
         private async Task<ImportGradingResult> InsUpdsolitaireitemInternalAsync(ImportGradingDTO dto, string companyId, string userId, string userTypeId)
@@ -199,6 +204,8 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
             }
 
             int companyid = ParseCompanyId(companyId);
+            int inserted = 0;
+            int updated = 0;
             using var sql = await CreateSqlTempAsync(companyId);
             try
             {
@@ -217,6 +224,9 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                     float weight = CellFlt(row, 11);
                     float actualRate = CellFlt(row, 119);
                     await SaveSolitaireRowAsync(row, code, action, companyid, companyId, weight, actualRate);
+
+                    if (action == "insert") inserted++;
+                    else updated++;
                 }
             }
             catch (Exception ex)
@@ -225,7 +235,7 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                 return new ImportGradingResult(false, "Error occurred during upload: " + ex.Message);
             }
 
-            return new ImportGradingResult(true, "Solitaire Item Data Upload Succesfull.");
+            return new ImportGradingResult(true, FormatMasterUploadSummary("Solitaire Item Data", inserted, updated));
         }
 
         private Task<bool> SaveSolitaireRowAsync(DataRow row, int itemCode, string action, int companyid, string companyIdStr, float weight, float actualRate)
@@ -365,6 +375,9 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
 
             var regex = new Regex(@"^[A-Za-z0-9 &()'._|-]*$");
             int companyid = ParseCompanyId(companyId);
+            int inserted = 0;
+            int updated = 0;
+            int skipped = 0;
             var curCodeCache = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
             using var sql = await CreateSqlTempAsync(companyId);
             try
@@ -373,7 +386,10 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                 {
                     var accName = Cell(dt.Rows[i], 0).Trim();
                     if (string.IsNullOrEmpty(accName) || !regex.IsMatch(accName))
+                    {
+                        if (!string.IsNullOrEmpty(accName)) skipped++;
                         continue;
+                    }
 
                     var curSymbol = Cell(dt.Rows[i], 6).Trim();
                     if (!curCodeCache.TryGetValue(curSymbol, out long curcode))
@@ -411,6 +427,9 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                         Cell(dt.Rows[i], 63), Cell(dt.Rows[i], 64), null, Cell(dt.Rows[i], 54), Cell(dt.Rows[i], 55), null,
                         null, null, false, false, null, null, null, null, Cell(dt.Rows[i], 26), Cell(dt.Rows[i], 59),
                         false, null, companyid, null, Cell(dt.Rows[i], 66), action, companyId);
+
+                    if (action == "insert") inserted++;
+                    else updated++;
                 }
             }
             catch (Exception ex)
@@ -419,7 +438,9 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                 return new ImportGradingResult(false, "Error occurred during upload: " + ex.Message);
             }
 
-            return new ImportGradingResult(true, "Account Data Upload Succesfull.");
+            var accountMsg = FormatMasterUploadSummary("Account Data", inserted, updated, "account");
+            if (skipped > 0) accountMsg += $" ({skipped} skipped)";
+            return new ImportGradingResult(true, accountMsg);
         }
 
         private async Task<ImportGradingResult> UploadPurchaseDataInternalAsync(ImportGradingDTO dto, string companyId, string userId, string userTypeId)
@@ -439,6 +460,7 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
             string mCurOperatorM = await _repository.GetMCurOperatorAsync(" and ID=" + mCurCode, companyId);
             string sCurOperatorM = await _repository.GetSCurOperatorAsync(" and ID=" + mCurCode, companyId);
             var curOpCache = new Dictionary<int, (string MOp, string SOp)>();
+            int imported = 0;
 
             using var sql = await CreateSqlTempAsync(companyId);
             try
@@ -514,10 +536,11 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                             usercode, Math.Round(mCurBaseRate, 4), Math.Round(mCurFinalAmt, 4), Math.Round(sCurBaseRate, 4),
                             Math.Round(sCurFinalAmt, 4), 0, parsedDate1, 0, 0, 0, 0, "", 0, Cell(dt.Rows[i], 3), "", "",
                             "", "", "", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, userId, companyid, mCurFinalAmt, Convert.ToDouble(netAmount));
+                        imported++;
                     }
                     sql.CommitTransaction();
                 }
-                return new ImportGradingResult(true, "Purchase Data Upload Successful.");
+                return new ImportGradingResult(true, FormatUploadSummary("Purchase Data", imported));
             }
             catch (Exception ex)
             {
@@ -537,6 +560,7 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
             int companyid = ParseCompanyId(companyId);
             int usercode = int.TryParse(userId, out var uid) ? uid : 0;
             var curOpCache = new Dictionary<int, (string MOp, string SOp)>();
+            int imported = 0;
             using var sql = await CreateSqlTempAsync(companyId);
             try
             {
@@ -588,8 +612,9 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                         Convert.ToDouble(purMCurAmt.ToString("N2")), Math.Round(sCurBaseRate, 4),
                         Convert.ToDouble(purSCurAmt.ToString("N2")), userId, companyid);
                     sql.CommitTransaction();
+                    imported++;
                 }
-                return new ImportGradingResult(true, "Purchase Details Data Upload Successful.");
+                return new ImportGradingResult(true, FormatUploadSummary("Purchase Details Data", imported));
             }
             catch (Exception ex)
             {
@@ -720,6 +745,7 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                 return new ImportGradingResult(false, "Jewellery Stock Diamond Details file format is invalid");
 
             int companyid = ParseCompanyId(companyId);
+            int imported = 0;
             using var sql = await CreateSqlTempAsync(companyId);
             try
             {
@@ -736,10 +762,11 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                             Cell(dt.Rows[i], 2), Cell(dt.Rows[i], 3), Cell(dt.Rows[i], 4), Cell(dt.Rows[i], 5),
                             Cell(dt.Rows[i], 6), Cell(dt.Rows[i], 7), CellInt(dt.Rows[i], 8), CellDbl(dt.Rows[i], 9),
                             CellFlt(dt.Rows[i], 10), CellDbl(dt.Rows[i], 11), Cell(dt.Rows[i], 12), "InsertStockDiamond", companyid);
+                        imported++;
                     }
                     sql.CommitTransaction();
                 }
-                return new ImportGradingResult(true, "Jewellery Stock Diamond Details Upload Successful.");
+                return new ImportGradingResult(true, FormatUploadSummary("Jewellery Stock Diamond Details", imported));
             }
             catch (Exception ex)
             {
@@ -797,6 +824,9 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                 // Cache TabItemMaster lookups per unique DiamondLotNo so repeated lots hit SQL only once
                 var lotSpecsCache = new Dictionary<string, (int ItemCode, Dia_CoreAPI.DTOs.StockAccount.LotNoDataJew? Specs)>(StringComparer.OrdinalIgnoreCase);
                 var metalPurityList = sql.GetJewMetalPurityList();
+                int stockInserted = 0;
+                int stockUpdated = 0;
+                int detailRows = 0;
 
                 var groups = nonEmptyRows.GroupBy(r => Col(r, "StockId").Trim(), StringComparer.OrdinalIgnoreCase);
                 foreach (var group in groups)
@@ -918,6 +948,7 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                             costamount: costAmount,
                             ActionType: "insert");
                         jewCode = sql.GetJewCode(jewCodeWhere);
+                        stockInserted++;
                     }
                     else
                     {
@@ -981,6 +1012,7 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                             costamount: costAmount,
                             ActionType: "update");
                         sql.Deleteboth(Convert.ToInt32(jewCode), "deletestockdiamondandsetting");
+                        stockUpdated++;
                     }
 
                     foreach (var row in group)
@@ -1031,6 +1063,7 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                             Col(row, "DiamondLab"),
                             "InsertStockDiamond",
                             companyid);
+                        detailRows++;
 
                         // MVC STONE SAVE
                         if (!string.IsNullOrWhiteSpace(Col(row, "StoneLotNo")))
@@ -1058,7 +1091,10 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                 }
 
                 sql.CommitTransaction();
-                return new ImportGradingResult(true, "Upload Successful");
+                int totalStocks = stockInserted + stockUpdated;
+                return new ImportGradingResult(
+                    true,
+                    $"Jewellery Stock Upload Successful.\n{totalStocks} {(totalStocks == 1 ? "stock item" : "stock items")} imported ({stockInserted} inserted, {stockUpdated} updated) with {detailRows} diamond/stone {(detailRows == 1 ? "detail" : "details")}.");
             }
             catch (Exception ex)
             {

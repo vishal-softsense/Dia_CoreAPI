@@ -529,6 +529,11 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                             MCurBaseRate, SCurBaseRate, MCurOperator, SCurOperator,
                             MCurCode, SCurCode, stockEffected, usercode, userId, companyId);
 
+                        await SyncConsignmentSpCaratsAsync(
+                            conn, trans,
+                            items.Where(x => x.MemoTransCode > 0).Select(x => Convert.ToInt64(x.MemoTransCode)),
+                            salePur.TrnDate);
+
                         if (!salePur.chkoldpur)
                         {
                             await InsertPurchaseJvEntriesAsync(
@@ -597,6 +602,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                         bool stockEffected = !salePur.chkoldpur;
 
                         int MaxSPCode;
+                        IEnumerable<long> previousMemoCodes = Array.Empty<long>();
 
                         if (string.Equals(salePur.Mode, "consignment", StringComparison.OrdinalIgnoreCase))
                         {
@@ -625,6 +631,9 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
 
                             MaxSPCode = Code;
 
+                            // Capture existing MemoTransCode links before deleting & reinserting items
+                            previousMemoCodes = await GetMemoTransCodesForPurchaseAsync(conn, trans, MaxSPCode);
+
                             using (var cmd = new SqlCommand("SP_DeleteSalePurTran", conn, trans))
                             {
                                 cmd.CommandType = CommandType.StoredProcedure;
@@ -637,6 +646,11 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                             conn, trans, salePur, items, MaxSPCode, Curcode,
                             MCurBaseRate, SCurBaseRate, MCurOperator, SCurOperator,
                             MCurCode, SCurCode, stockEffected, usercode, userId, companyId);
+
+                        await SyncConsignmentSpCaratsAsync(
+                            conn, trans,
+                            previousMemoCodes.Concat(items.Where(x => x.MemoTransCode > 0).Select(x => Convert.ToInt64(x.MemoTransCode))),
+                            salePur.TrnDate);
 
                         using (var cmd = new SqlCommand("SP_DeleteJV", conn, trans))
                         {
@@ -717,72 +731,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                                 trnDate = Convert.ToDateTime(dateStr);
                         }
 
-                        var memoRows = new List<(float MemoTransCode, float Weight)>();
-                        using (var cmd = new SqlCommand("GetSalepurTran_Sale", conn, trans))
-                        {
-                            cmd.CommandType = CommandType.StoredProcedure;
-                            cmd.Parameters.Add(new SqlParameter("@Where", " AND InvCode = " + id));
-                            using (var reader = await cmd.ExecuteReaderAsync())
-                            {
-                                while (await reader.ReadAsync())
-                                {
-                                    float memo = 0;
-                                    float weight = 0;
-                                    try
-                                    {
-                                        int memoOrd = reader.GetOrdinal("MemoTransCode");
-                                        if (!reader.IsDBNull(memoOrd))
-                                            memo = Convert.ToSingle(reader.GetValue(memoOrd));
-                                    }
-                                    catch { /* column may be MemoTranCode */ }
-
-                                    if (memo == 0)
-                                    {
-                                        try
-                                        {
-                                            int memoOrd = reader.GetOrdinal("MemoTranCode");
-                                            if (!reader.IsDBNull(memoOrd))
-                                                memo = Convert.ToSingle(reader.GetValue(memoOrd));
-                                        }
-                                        catch { }
-                                    }
-
-                                    try
-                                    {
-                                        int wOrd = reader.GetOrdinal("Weight");
-                                        if (!reader.IsDBNull(wOrd))
-                                            weight = Convert.ToSingle(reader.GetValue(wOrd));
-                                    }
-                                    catch
-                                    {
-                                        try
-                                        {
-                                            int wOrd = reader.GetOrdinal("Carats");
-                                            if (!reader.IsDBNull(wOrd))
-                                                weight = Convert.ToSingle(reader.GetValue(wOrd));
-                                        }
-                                        catch { }
-                                    }
-
-                                    if (memo > 0)
-                                        memoRows.Add((memo, weight));
-                                }
-                            }
-                        }
-
-                        foreach (var row in memoRows)
-                        {
-                            using (var cmd = new SqlCommand("SP_UpdateMemo", conn, trans))
-                            {
-                                cmd.CommandType = CommandType.StoredProcedure;
-                                cmd.Parameters.Add(new SqlParameter("@code", row.MemoTransCode));
-                                cmd.Parameters.Add(new SqlParameter("@RtnDate", trnDate));
-                                cmd.Parameters.Add(new SqlParameter("@rtncts", 0f));
-                                cmd.Parameters.Add(new SqlParameter("@spcts", -CaratFormatHelper.TruncateFloat(row.Weight, 3)));
-                                cmd.Parameters.Add(new SqlParameter("@Actiontype", "contopurtest"));
-                                await cmd.ExecuteNonQueryAsync();
-                            }
-                        }
+                        var affectedMemoCodes = await GetMemoTransCodesForPurchaseAsync(conn, trans, id);
 
                         using (var cmd = new SqlCommand("SP_DeleteSalePur", conn, trans))
                         {
@@ -797,6 +746,8 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                             cmd.Parameters.Add(new SqlParameter("@InvCode", id));
                             await cmd.ExecuteNonQueryAsync();
                         }
+
+                        await SyncConsignmentSpCaratsAsync(conn, trans, affectedMemoCodes, trnDate);
 
                         using (var cmd = new SqlCommand("SP_DeleteJV", conn, trans))
                         {
@@ -1302,6 +1253,94 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
             }
         }
 
+        private static async Task<List<long>> GetMemoTransCodesForPurchaseAsync(
+            SqlConnection conn,
+            SqlTransaction trans,
+            int invCode)
+        {
+            var codes = new HashSet<long>();
+            using (var cmd = new SqlCommand("GetSalepurTran_Sale", conn, trans))
+            {
+                cmd.CommandType = CommandType.StoredProcedure;
+                cmd.Parameters.Add(new SqlParameter("@Where", " AND InvCode = " + invCode));
+                using (var reader = await cmd.ExecuteReaderAsync())
+                {
+                    while (await reader.ReadAsync())
+                    {
+                        long memo = 0;
+                        try
+                        {
+                            int memoOrd = reader.GetOrdinal("MemoTransCode");
+                            if (!reader.IsDBNull(memoOrd))
+                                memo = Convert.ToInt64(reader.GetValue(memoOrd));
+                        }
+                        catch { /* column may be MemoTranCode */ }
+
+                        if (memo == 0)
+                        {
+                            try
+                            {
+                                int memoOrd = reader.GetOrdinal("MemoTranCode");
+                                if (!reader.IsDBNull(memoOrd))
+                                    memo = Convert.ToInt64(reader.GetValue(memoOrd));
+                            }
+                            catch { }
+                        }
+
+                        if (memo > 0)
+                            codes.Add(memo);
+                    }
+                }
+            }
+
+            return codes.ToList();
+        }
+
+        private static async Task SyncConsignmentSpCaratsAsync(
+            SqlConnection conn,
+            SqlTransaction trans,
+            IEnumerable<long> memoTransCodes,
+            DateTime trnDate)
+        {
+            var distinctCodes = memoTransCodes.Where(c => c > 0).Distinct().ToList();
+            if (distinctCodes.Count == 0)
+                return;
+
+            string caratFormat = await CaratFormatHelper.GetParcelCaratFormatAsync(conn, trans);
+
+            foreach (long memoCode in distinctCodes)
+            {
+                double totalPurchased = 0;
+                using (var sumCmd = new SqlCommand(
+                    @"SELECT ISNULL(SUM(Carats), 0)
+                      FROM dbo.TabSalePurTran
+                      WHERE MemoTranCode = @MemoTransCode
+                        AND TrnType = 'CPUR'
+                        AND ISNULL(DeleteFlag, 0) <> 1",
+                    conn, trans))
+                {
+                    sumCmd.Parameters.Add(new SqlParameter("@MemoTransCode", memoCode));
+                    var scalar = await sumCmd.ExecuteScalarAsync();
+                    if (scalar != null && scalar != DBNull.Value)
+                        totalPurchased = Convert.ToDouble(scalar);
+                }
+
+                double spCarats = CaratFormatHelper.TruncateDouble(totalPurchased, caratFormat);
+
+                using (var cmd = new SqlCommand("SP_UpdateMemo", conn, trans))
+                {
+                    cmd.CommandType = CommandType.StoredProcedure;
+                    cmd.Parameters.Add(new SqlParameter("@code", memoCode));
+                    cmd.Parameters.Add(new SqlParameter("@RtnDate", trnDate));
+                    cmd.Parameters.Add(new SqlParameter("@rtncts", 0f));
+                    cmd.Parameters.Add(new SqlParameter("@spcts", spCarats));
+                    // Overwrite SpCarats with the authoritative sum of active CPUR rows
+                    cmd.Parameters.Add(new SqlParameter("@Actiontype", "contopur"));
+                    await cmd.ExecuteNonQueryAsync();
+                }
+            }
+        }
+
         private async Task ProcessItemsAsync(
             SqlConnection conn,
             SqlTransaction trans,
@@ -1625,20 +1664,6 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                     cmd.Parameters.Add(new SqlParameter("@ActionType", "insert"));
 
                     await cmd.ExecuteNonQueryAsync();
-                }
-
-                if (im.MemoTransCode != 0 && returnCarats != 0)
-                {
-                    using (var cmd = new SqlCommand("SP_UpdateMemo", conn, trans))
-                    {
-                        cmd.CommandType = CommandType.StoredProcedure;
-                        cmd.Parameters.Add(new SqlParameter("@code", im.MemoTransCode));
-                        cmd.Parameters.Add(new SqlParameter("@RtnDate", salePur.TrnDate));
-                        cmd.Parameters.Add(new SqlParameter("@rtncts", returnCarats));
-                        cmd.Parameters.Add(new SqlParameter("@spcts", selectionCarats));
-                        cmd.Parameters.Add(new SqlParameter("@Actiontype", "contopur"));
-                        await cmd.ExecuteNonQueryAsync();
-                    }
                 }
 
                 if (im.Size == null)

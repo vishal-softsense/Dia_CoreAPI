@@ -82,6 +82,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Reports.Utility
             try
             {
                 sql.StartTransaction();
+                int updatedCount = 0;
 
                 foreach (var item in items)
                 {
@@ -101,10 +102,11 @@ namespace Dia_CoreAPI.Repositories.Classes.Reports.Utility
                     param.Add("@Value", rate);
                     param.Add("@User", userId);
                     sql.SaveDataInTransaction("SP_ImportPricing", param);
+                    updatedCount++;
                 }
 
                 sql.CommitTransaction();
-                return (true, "Rate/Back Updated");
+                return (true, $"Rate/Back Updated.\n{updatedCount} {(updatedCount == 1 ? "item" : "items")} updated.");
             }
             catch (Exception ex)
             {
