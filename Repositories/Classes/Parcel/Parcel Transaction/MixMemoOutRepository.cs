@@ -609,9 +609,87 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
 
             await PopulatePartyCityStateZipAsync(result, header.PartyCode, companyId);
 
-            List<KeyValuePair<string, string?>>? driveSettings = null;
-            foreach (var dr in rows)
+            // Fetch live sold (via MemoTranCode) and return carats per line so Status / SpCts / RtnCts are always accurate
+            var liveLines = new List<MemoLineLiveRow>();
+            if (header.InvCode > 0 || !string.IsNullOrWhiteSpace(header.InvNo))
             {
+                try
+                {
+                    var invFilter = header.InvCode > 0
+                        ? $"sp.Code = {header.InvCode}"
+                        : $"sp.InvNo = '{header.InvNo!.Replace("'", "''")}'";
+                    var liveSql = $@"
+                        SELECT t.Code,
+                               ISNULL(t.ItemCode, 0) AS ItemCode,
+                               ISNULL(t.Carats, 0) AS Carats,
+                               ISNULL(t.Pcs, 0) AS Pcs,
+                               ISNULL(t.SpCarats, 0) AS SpCarats,
+                               ISNULL(t.ReturnCarats, 0) AS ReturnCarats,
+                               ISNULL((SELECT SUM(CASE WHEN ISNULL(s.Carats, 0) > 0 THEN s.Carats ELSE ISNULL(s.Pcs, 0) END)
+                                       FROM TabSalePurTran s
+                                       WHERE s.MemoTranCode = t.Code
+                                         AND ISNULL(s.DeleteFlag, 0) <> 1
+                                         AND s.TrnType IN ('SALE', 'PSALE', 'CSALE', 'SJEW')), 0) AS LiveSpCarats,
+                               ISNULL((SELECT SUM(CASE WHEN ISNULL(r.ReturnCarats, 0) > 0 THEN r.ReturnCarats
+                                                       WHEN ISNULL(r.Carats, 0) > 0 THEN r.Carats
+                                                       ELSE ISNULL(r.Pcs, 0) END)
+                                       FROM TabSalePurTran r
+                                       WHERE r.MemoTranCode = t.Code
+                                         AND ISNULL(r.DeleteFlag, 0) <> 1
+                                         AND r.TrnType IN ('MixMemoRtnP', 'MemoRtnP', 'JMemoRtn', 'MemoRtn')), 0) AS LiveReturnCarats
+                        FROM TabSalePur sp
+                        JOIN TabSalePurTran t ON sp.Code = t.InvCode
+                        WHERE sp.TrnType = '{TrnType}'
+                          AND ISNULL(sp.DeleteFlag, 0) <> 1
+                          AND ISNULL(t.DeleteFlag, 0) <> 1
+                          AND {invFilter}
+                        ORDER BY t.Code";
+                    liveLines = (await _sqlDataAccess.SelectRawSql<MemoLineLiveRow>(liveSql, companyId)).ToList();
+                }
+                catch
+                {
+                    // Fallback to values already on PrintInvRow
+                }
+            }
+
+            var usedLiveIdx = new HashSet<int>();
+            MemoLineLiveRow? MatchLiveLine(PrintInvRow dr, int rowIdx)
+            {
+                if (liveLines.Count == 0) return null;
+                if (dr.ItemCode > 0)
+                {
+                    for (int i = 0; i < liveLines.Count; i++)
+                    {
+                        if (usedLiveIdx.Contains(i)) continue;
+                        var l = liveLines[i];
+                        if (l.ItemCode == dr.ItemCode && Math.Abs(l.Carats - dr.Carats) < 0.0005 && l.Pcs == dr.Pcs)
+                        {
+                            usedLiveIdx.Add(i);
+                            return l;
+                        }
+                    }
+                    for (int i = 0; i < liveLines.Count; i++)
+                    {
+                        if (usedLiveIdx.Contains(i)) continue;
+                        if (liveLines[i].ItemCode == dr.ItemCode)
+                        {
+                            usedLiveIdx.Add(i);
+                            return liveLines[i];
+                        }
+                    }
+                }
+                if (rowIdx < liveLines.Count && !usedLiveIdx.Contains(rowIdx))
+                {
+                    usedLiveIdx.Add(rowIdx);
+                    return liveLines[rowIdx];
+                }
+                return null;
+            }
+
+            List<KeyValuePair<string, string?>>? driveSettings = null;
+            for (int rowIdx = 0; rowIdx < rows.Count; rowIdx++)
+            {
+                var dr = rows[rowIdx];
                 bool isJewellery = MixJewelleryPrintHelper.IsJewelleryRow(dr.StockType, dr.GrossWeight, dr.TotalDiamondCarat);
                 var stockNo = dr.LotNo ?? dr.lotno ?? dr.Stock_ID;
                 byte[]? imgBytes = null;
@@ -625,6 +703,17 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                     driveSettings = imgRes.DriveSettings;
                 }
 
+                var live = MatchLiveLine(dr, rowIdx);
+                double effectiveSpCts = live != null
+                    ? Math.Max(Math.Max(dr.SpCarats, live.SpCarats), live.LiveSpCarats)
+                    : dr.SpCarats;
+                double effectiveRtnCts = live != null
+                    ? Math.Max(Math.Max(dr.ReturnCarats, live.ReturnCarats), live.LiveReturnCarats)
+                    : dr.ReturnCarats;
+                string resolvedStatus = !string.IsNullOrWhiteSpace(dr.Status)
+                    ? dr.Status!.Trim()
+                    : ComputeMemoLineStatus(isJewellery, dr.Carats, dr.Pcs, effectiveSpCts, effectiveRtnCts);
+
                 result.Items.Add(new MixMemoOutPrintItemDto
                 {
                     StockNo = stockNo,
@@ -636,8 +725,8 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                     StockType = dr.StockType,
                     ImageFullPath = imgBytes,
                     ImagePath = imgPath,
-                    Status = dr.Status,
-                    SpCarats = dr.SpCarats,
+                    Status = resolvedStatus,
+                    SpCarats = effectiveSpCts,
                     PricePerCarat = dr.Rate,
                     Amount = dr.Amount != 0
                         ? dr.Amount
@@ -658,7 +747,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                     Back = dr.Back,
                     MasterCurrencyAmount = dr.MasterCurrencyAmount,
                     StockCurrencyAmount = dr.StockCurrencyAmount,
-                    ReturnCarats = dr.ReturnCarats,
+                    ReturnCarats = effectiveRtnCts,
                     IssueCarats = dr.IssueCarats
                 });
             }
@@ -666,53 +755,53 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
             return result;
         }
 
-        /// <summary>MVC PrintParcelinvcurrent → EXEC GetMemoReportData (MemoRandumPending.rpt)</summary>
+        /// <summary>MVC PrintParcelinvcurrent → EXEC GetMixMemoReportData / GetMemoReportData (MemoRandumPending.rpt)</summary>
         public async Task<MixMemoOutPrintViewDto?> GetCurrentStatusAsync(string invNo, string companyId)
         {
+            async Task<List<dynamic>> LoadMixRows(string where)
+            {
+                var sql = $"EXEC [GetMixMemoReportData] @Where = '{where}',@Type = ''";
+                return (await _sqlDataAccess.SelectDataAdoDynamic(sql, companyId)).ToList();
+            }
+
             async Task<List<dynamic>> LoadRows(string where)
             {
                 var sql = $"EXEC [GetMemoReportData] @Where = '{where}',@Type = ''";
                 return (await _sqlDataAccess.SelectDataAdoDynamic(sql, companyId)).ToList();
             }
 
+            // Prefer GetMixMemoReportData first: it includes CSale/CPur in LiveSPCarats and joins TabJewStockMaster for Stock_ID
             List<dynamic> rows;
             if (int.TryParse(invNo, out var codeId))
             {
-                rows = await LoadRows($"and tm.Trntype=''CMemoOut'' and tm.Code=''{codeId}''");
+                rows = await LoadMixRows($"and tm.Trntype=''CMemoOut'' and tm.Code=''{codeId}''");
                 if (rows.Count == 0)
                 {
                     var escapedInvNo = (invNo ?? "").Replace("'", "''");
-                    rows = await LoadRows($"and tm.Trntype=''CMemoOut'' and tm.InvNo=''{escapedInvNo}''");
+                    rows = await LoadMixRows($"and tm.Trntype=''CMemoOut'' and tm.InvNo=''{escapedInvNo}''");
                 }
             }
             else
             {
                 var escapedInvNo = (invNo ?? "").Replace("'", "''");
-                rows = await LoadRows($"and tm.Trntype=''CMemoOut'' and tm.InvNo=''{escapedInvNo}''");
+                rows = await LoadMixRows($"and tm.Trntype=''CMemoOut'' and tm.InvNo=''{escapedInvNo}''");
             }
 
-            // Fallback: Mix memo report SP (same columns) if GetMemoReportData has no rows
             if (rows.Count == 0)
             {
-                async Task<List<dynamic>> LoadMixRows(string where)
+                if (int.TryParse(invNo, out var fallbackCode))
                 {
-                    var sql = $"EXEC [GetMixMemoReportData] @Where = '{where}',@Type = ''";
-                    return (await _sqlDataAccess.SelectDataAdoDynamic(sql, companyId)).ToList();
-                }
-
-                if (int.TryParse(invNo, out var mixCode))
-                {
-                    rows = await LoadMixRows($"and tm.Trntype=''CMemoOut'' and tm.Code=''{mixCode}''");
+                    rows = await LoadRows($"and tm.Trntype=''CMemoOut'' and tm.Code=''{fallbackCode}''");
                     if (rows.Count == 0)
                     {
                         var escapedInvNo = (invNo ?? "").Replace("'", "''");
-                        rows = await LoadMixRows($"and tm.Trntype=''CMemoOut'' and tm.InvNo=''{escapedInvNo}''");
+                        rows = await LoadRows($"and tm.Trntype=''CMemoOut'' and tm.InvNo=''{escapedInvNo}''");
                     }
                 }
                 else
                 {
                     var escapedInvNo = (invNo ?? "").Replace("'", "''");
-                    rows = await LoadMixRows($"and tm.Trntype=''CMemoOut'' and tm.InvNo=''{escapedInvNo}''");
+                    rows = await LoadRows($"and tm.Trntype=''CMemoOut'' and tm.InvNo=''{escapedInvNo}''");
                 }
             }
 
@@ -744,30 +833,94 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
 
             await PopulatePartyCityStateZipAsync(result, null, companyId);
 
+            // Fetch live sold/return + Jewellery weights for Current Status rows (GetMixMemoReportData omits GrossWeight/TotalDiamondCarat/SJEW)
+            var trnCodes = rows
+                .Select(r => (long)StatusInt((object)r, "TrnCode", "trnCode"))
+                .Where(c => c > 0)
+                .Distinct()
+                .ToList();
+            var liveByTrnCode = new Dictionary<long, MemoLineLiveRow>();
+            if (trnCodes.Count > 0)
+            {
+                try
+                {
+                    var inClause = string.Join(",", trnCodes);
+                    var curLiveSql = $@"
+                        SELECT t.Code,
+                               ISNULL(t.ItemCode, 0) AS ItemCode,
+                               ISNULL(t.Carats, 0) AS Carats,
+                               ISNULL(t.Pcs, 0) AS Pcs,
+                               ISNULL(t.SpCarats, 0) AS SpCarats,
+                               ISNULL(t.ReturnCarats, 0) AS ReturnCarats,
+                               ISNULL((SELECT SUM(CASE WHEN ISNULL(s.Carats, 0) > 0 THEN s.Carats ELSE ISNULL(s.Pcs, 0) END)
+                                       FROM TabSalePurTran s
+                                       WHERE s.MemoTranCode = t.Code
+                                         AND ISNULL(s.DeleteFlag, 0) <> 1
+                                         AND s.TrnType IN ('SALE', 'PSALE', 'CSALE', 'SJEW')), 0) AS LiveSpCarats,
+                               ISNULL((SELECT SUM(CASE WHEN ISNULL(r.ReturnCarats, 0) > 0 THEN r.ReturnCarats
+                                                       WHEN ISNULL(r.Carats, 0) > 0 THEN r.Carats
+                                                       ELSE ISNULL(r.Pcs, 0) END)
+                                       FROM TabSalePurTran r
+                                       WHERE r.MemoTranCode = t.Code
+                                         AND ISNULL(r.DeleteFlag, 0) <> 1
+                                         AND r.TrnType IN ('MixMemoRtnP', 'MemoRtnP', 'JMemoRtn', 'MemoRtn')), 0) AS LiveReturnCarats,
+                               ISNULL(tjs.GrossWeight, 0) AS GrossWeight,
+                               ISNULL(TRY_CAST(tjs.TotalDiamondCarat AS FLOAT), 0) AS TotalDiamondCarat,
+                               tjs.ImagePath
+                        FROM TabSalePurTran t
+                        LEFT JOIN TabJewStockMaster tjs ON t.ItemCode = tjs.JewCode
+                        WHERE t.Code IN ({inClause})";
+                    var curLiveRows = (await _sqlDataAccess.SelectRawSql<MemoLineLiveRow>(curLiveSql, companyId)).ToList();
+                    foreach (var cl in curLiveRows)
+                        liveByTrnCode[cl.Code] = cl;
+                }
+                catch
+                {
+                    // Fallback to report values
+                }
+            }
+
             List<KeyValuePair<string, string?>>? curDriveSettings = null;
             foreach (var dr in rows)
             {
-                var carats = StatusDbl(dr, "Carats", "carats");
-                var balance = StatusDbl(dr, "Balance", "balance");
-                var balanceAmt = StatusDbl(dr, "BalanceAmt", "balanceAmt");
-                var price = StatusDbl(dr, "Price", "price", "Rate", "rate");
-                var amount = StatusDbl(dr, "Amount", "amount");
-                var ret = StatusDbl(dr, "Return", "return");
-                var spCts = StatusDbl(dr, "SpCarats", "spCarats", "SaleCarats", "saleCarats");
-                var statusText = StatusStr(dr, "Status", "status");
+                object rowObj = (object)dr;
+                long trnCode = StatusInt(rowObj, "TrnCode", "trnCode");
+                liveByTrnCode.TryGetValue(trnCode, out MemoLineLiveRow? live);
 
-                var stockType = StatusStr(dr, "StockType", "stockType");
-                double gw = StatusDbl(dr, "GrossWeight", "grossWeight");
-                double tdc = StatusDbl(dr, "TotalDiamondCarat", "totalDiamondCarat");
+                double carats = StatusDbl(rowObj, "Carats", "carats");
+                int pcs = StatusInt(rowObj, "Pcs", "pcs");
+                double balance = StatusDbl(rowObj, "Balance", "balance");
+                double balanceAmt = StatusDbl(rowObj, "BalanceAmt", "balanceAmt");
+                double price = StatusDbl(rowObj, "Price", "price", "Rate", "rate");
+                double amount = StatusDbl(rowObj, "Amount", "amount");
+                double rawRet = Math.Max(StatusDbl(rowObj, "Return", "return"), StatusDbl(rowObj, "ReturnCarats", "returnCarats"));
+                double ret = live != null
+                    ? Math.Max(Math.Max(rawRet, live.ReturnCarats), live.LiveReturnCarats)
+                    : rawRet;
+                double rawSp = Math.Max(
+                    Math.Max(StatusDbl(rowObj, "LiveSPCarats", "liveSPCarats"), StatusDbl(rowObj, "Estimate", "estimate")),
+                    Math.Max(StatusDbl(rowObj, "SpCarats", "spCarats"), StatusDbl(rowObj, "SaleCarats", "saleCarats")));
+                double spCts = live != null
+                    ? Math.Max(Math.Max(rawSp, live.SpCarats), live.LiveSpCarats)
+                    : rawSp;
+
+                string? stockType = StatusStr(rowObj, "StockType", "stockType");
+                double gw = StatusDbl(rowObj, "GrossWeight", "grossWeight");
+                double tdc = StatusDbl(rowObj, "TotalDiamondCarat", "totalDiamondCarat");
+                if (gw <= 0 && live != null && live.GrossWeight > 0) gw = live.GrossWeight;
+                if (tdc <= 0 && live != null && live.TotalDiamondCarat > 0) tdc = live.TotalDiamondCarat;
                 bool isJewellery = MixJewelleryPrintHelper.IsJewelleryRow(stockType, gw > 0 ? (double?)gw : null, tdc > 0 ? (double?)tdc : null);
-                var stockNo = StatusStr(dr, "Lotno", "LotNo", "lotno", "lotNo", "Stock_ID", "stock_ID");
+                string statusText = StatusStr(rowObj, "Status", "status")
+                    ?? ComputeMemoLineStatus(isJewellery, carats, pcs, spCts, ret);
+                string? stockNo = StatusStr(rowObj, "Lotno", "LotNo", "lotno", "lotNo", "Stock_ID", "stock_ID");
 
                 byte[]? imgBytes = null;
                 string? imgPath = null;
                 if (isJewellery)
                 {
                     var imgRes = await MixJewelleryPrintHelper.ResolveJewelleryImageAsync(
-                        _sqlDataAccess, companyId, stockNo, null, StatusStr(dr, "ImagePath", "imagePath"), curDriveSettings);
+                        _sqlDataAccess, companyId, stockNo, null,
+                        StatusStr(rowObj, "ImagePath", "imagePath") ?? live?.ImagePath, curDriveSettings);
                     imgBytes = imgRes.ImageFullPath;
                     imgPath = imgRes.ImagePath;
                     curDriveSettings = imgRes.DriveSettings;
@@ -1178,8 +1331,45 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
             }
         }
 
+        /// <summary>Matches MVC GetSalepurTran_MemoWithStatus exact status labels: Sold, Return, Sold+Return, Pending.</summary>
+        private static string ComputeMemoLineStatus(bool isJewellery, double carats, int pcs, double spCts, double rtnCts)
+        {
+            const double eps = 0.0005;
+            double totalSettled = spCts + rtnCts;
+            if (totalSettled <= eps)
+                return "Pending";
+
+            double baseQty = carats > eps ? carats : pcs;
+            bool isClosed = (baseQty > eps && totalSettled >= baseQty - eps)
+                || (isJewellery && pcs > 0 && Math.Abs(totalSettled - pcs) <= eps);
+
+            if (!isClosed)
+                return "Pending";
+
+            if (spCts > eps && rtnCts <= eps) return "Sold";
+            if (rtnCts > eps && spCts <= eps) return "Return";
+            return "Sold+Return";
+        }
+
+        private class MemoLineLiveRow
+        {
+            public long Code { get; set; }
+            public long ItemCode { get; set; }
+            public double Carats { get; set; }
+            public int Pcs { get; set; }
+            public double SpCarats { get; set; }
+            public double ReturnCarats { get; set; }
+            public double LiveSpCarats { get; set; }
+            public double LiveReturnCarats { get; set; }
+            public double GrossWeight { get; set; }
+            public double TotalDiamondCarat { get; set; }
+            public string? ImagePath { get; set; }
+        }
+
         private class PrintInvRow
         {
+            public long InvCode { get; set; }
+            public long ItemCode { get; set; }
             public long? PartyCode { get; set; }
             public string? InvNo { get; set; }
             public string? BillNo { get; set; }
