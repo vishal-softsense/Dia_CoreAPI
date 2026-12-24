@@ -501,6 +501,11 @@ builder.Services.AddScoped<Dia_CoreAPI.Services.Interfaces.Parcel.Parcel_Transac
 builder.Services.AddScoped<Dia_CoreAPI.Repositories.Interfaces.Parcel.Parcel_Transaction.IMixSaleReturnRepository, Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction.MixSaleReturnRepository>();
 builder.Services.AddScoped<Dia_CoreAPI.Services.Interfaces.Parcel.Parcel_Transaction.IMixSaleReturnService, Dia_CoreAPI.Services.Classes.Parcel.Parcel_Transaction.MixSaleReturnService>();
 
+// Chat Module (SignalR + REST)
+builder.Services.AddScoped<Dia_CoreAPI.Repositories.Interfaces.Chat.IChatRepository, Dia_CoreAPI.Repositories.Classes.Chat.ChatRepository>();
+builder.Services.AddScoped<Dia_CoreAPI.Services.Interfaces.Chat.IChatService, Dia_CoreAPI.Services.Classes.Chat.ChatService>();
+builder.Services.AddSignalR();
+
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowAll", policy =>
@@ -513,7 +518,8 @@ builder.Services.AddCors(options =>
                   "http://localhost:3000",
                   "https://localhost:3000")
               .AllowAnyMethod()
-              .AllowAnyHeader();
+              .AllowAnyHeader()
+              .AllowCredentials();
     });
 });
 
@@ -538,6 +544,19 @@ builder.Services
                         Encoding.UTF8.GetBytes(
                             builder.Configuration["Jwt:Key"]))
             };
+        options.Events = new JwtBearerEvents
+        {
+            OnMessageReceived = context =>
+            {
+                var accessToken = context.Request.Query["access_token"];
+                var path = context.HttpContext.Request.Path;
+                if (!string.IsNullOrEmpty(accessToken) && path.StartsWithSegments("/chatHub"))
+                {
+                    context.Token = accessToken;
+                }
+                return Task.CompletedTask;
+            }
+        };
     });
 
 builder.Services.AddAuthorization();
@@ -607,6 +626,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapHub<Dia_CoreAPI.Hubs.ChatHub>("/chatHub");
 
 app.Run();
 

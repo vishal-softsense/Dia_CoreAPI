@@ -30,6 +30,7 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
             int companyid = ParseCompanyId(companyId);
             int inserted = 0;
             int updated = 0;
+            var lookups = await _repository.GetItemMasterLookupMapsAsync(companyId);
             using var sql = await CreateSqlTempAsync(companyId);
             try
             {
@@ -42,15 +43,15 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                     var itemCode = sql.GetLotNo("And LotNo In(''" + Cell(dt.Rows[i], 0).Replace("'", "''") + "'')");
                     sql.CommitTransaction();
 
-                    var category = Cell(dt.Rows[i], 2);
-                    var productType = Cell(dt.Rows[i], 3);
-                    var itemGroupId = Cell(dt.Rows[i], 4);
+                    var category = NormalizeMasterValue(lookups, "Category", Cell(dt.Rows[i], 2));
+                    var productType = NormalizeMasterValue(lookups, "ProductType", Cell(dt.Rows[i], 3));
+                    var itemGroupId = Cell(dt.Rows[i], 4).Trim();
                     float pcs = CellFlt(dt.Rows[i], 10);
-                    var shapeId = Cell(dt.Rows[i], 5);
-                    var sieveId = Cell(dt.Rows[i], 6);
-                    var sizeId = Cell(dt.Rows[i], 7);
-                    var colorId = Cell(dt.Rows[i], 8);
-                    var clarityId = Cell(dt.Rows[i], 9);
+                    var shapeId = NormalizeMasterValue(lookups, "Shape", Cell(dt.Rows[i], 5));
+                    var sieveId = NormalizeMasterValue(lookups, "Sieve", Cell(dt.Rows[i], 6));
+                    var sizeId = NormalizeMasterValue(lookups, "Size", Cell(dt.Rows[i], 7));
+                    var colorId = NormalizeMasterValue(lookups, "Color", Cell(dt.Rows[i], 8));
+                    var clarityId = NormalizeMasterValue(lookups, "Clarity", Cell(dt.Rows[i], 9));
                     var action = string.IsNullOrEmpty(itemCode) ? "insert" : "update";
                     var code = string.IsNullOrEmpty(itemCode) ? 0 : Convert.ToInt32(itemCode);
 
@@ -206,6 +207,7 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
             int companyid = ParseCompanyId(companyId);
             int inserted = 0;
             int updated = 0;
+            var lookups = await _repository.GetItemMasterLookupMapsAsync(companyId);
             using var sql = await CreateSqlTempAsync(companyId);
             try
             {
@@ -223,7 +225,7 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                     var code = string.IsNullOrEmpty(itemCode) ? 0 : Convert.ToInt32(itemCode);
                     float weight = CellFlt(row, 11);
                     float actualRate = CellFlt(row, 119);
-                    await SaveSolitaireRowAsync(row, code, action, companyid, companyId, weight, actualRate);
+                    await SaveSolitaireRowAsync(row, code, action, companyid, companyId, weight, actualRate, lookups);
 
                     if (action == "insert") inserted++;
                     else updated++;
@@ -238,36 +240,59 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
             return new ImportGradingResult(true, FormatMasterUploadSummary("Solitaire Item Data", inserted, updated));
         }
 
-        private Task<bool> SaveSolitaireRowAsync(DataRow row, int itemCode, string action, int companyid, string companyIdStr, float weight, float actualRate)
+        private static string NormalizeMasterValue(
+            IReadOnlyDictionary<string, Dictionary<string, string>>? lookups,
+            string masterType,
+            string rawValue)
+        {
+            var trimmed = (rawValue ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(trimmed) || lookups == null)
+                return trimmed;
+
+            if (lookups.TryGetValue(masterType, out var map) && map.TryGetValue(trimmed, out var canonical))
+                return canonical;
+
+            return trimmed;
+        }
+
+        private Task<bool> SaveSolitaireRowAsync(
+            DataRow row,
+            int itemCode,
+            string action,
+            int companyid,
+            string companyIdStr,
+            float weight,
+            float actualRate,
+            IReadOnlyDictionary<string, Dictionary<string, string>>? lookups)
         {
             return _repository.SaveItemMasterData(
                 itemCode: itemCode,
                 itemSrno: 0,
-                itemId: Cell(row, 0),
+                itemId: Cell(row, 0).Trim(),
                 itemName: Cell(row, 1),
-                itemGroupId: Cell(row, 4),
-                category: Cell(row, 2),
-                productType: Cell(row, 3),
+                itemGroupId: Cell(row, 4).Trim(),
+                category: NormalizeMasterValue(lookups, "Category", Cell(row, 2)),
+                productType: NormalizeMasterValue(lookups, "ProductType", Cell(row, 3)),
                 pcs: CellFlt(row, 10),
                 weight: weight,
-                shapeId: Cell(row, 5),
-                colorId: Cell(row, 8),
-                sizeId: Cell(row, 7),
-                clarityId: Cell(row, 9),
+                shapeId: NormalizeMasterValue(lookups, "Shape", Cell(row, 5)),
+                colorId: NormalizeMasterValue(lookups, "Color", Cell(row, 8)),
+                sizeId: NormalizeMasterValue(lookups, "Size", Cell(row, 7)),
+                clarityId: NormalizeMasterValue(lookups, "Clarity", Cell(row, 9)),
                 mrp: CellFlt(row, 12),
                 back: CellFlt(row, 13),
                 askingRate: CellFlt(row, 14),
                 askingAmount: CellFlt(row, 15),
                 boxName: Cell(row, 16),
                 boxRate: CellFlt(row, 17),
-                certId: Cell(row, 18),
+                certId: NormalizeMasterValue(lookups, "LAB", Cell(row, 18)),
                 certificateNo: Cell(row, 19),
-                haid: Cell(row, 25),
-                propId: Cell(row, 20),
-                polishId: Cell(row, 21),
-                symId: Cell(row, 22),
-                flId: Cell(row, 23),
-                flColor: Cell(row, 24),
+                haid: NormalizeMasterValue(lookups, "HA", Cell(row, 25)),
+                propId: NormalizeMasterValue(lookups, "Proportion", Cell(row, 20)),
+                polishId: NormalizeMasterValue(lookups, "Polish", Cell(row, 21)),
+                symId: NormalizeMasterValue(lookups, "Symmetry", Cell(row, 22)),
+                flId: NormalizeMasterValue(lookups, "Fluorescence", Cell(row, 23)),
+                flColor: NormalizeMasterValue(lookups, "FlColor", Cell(row, 24)),
                 fancyColor: Cell(row, 26),
                 fancyColorIntensity: Cell(row, 27),
                 fancyColorOvertone: Cell(row, 28),
@@ -300,12 +325,12 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                 keyToSymbols: Cell(row, 52),
                 labComments: Cell(row, 53),
                 memberComments: Cell(row, 60),
-                brownId: Cell(row, 61),
-                greenId: Cell(row, 62),
-                milkyId: Cell(row, 63),
-                lusterId: Cell(row, 65),
+                brownId: NormalizeMasterValue(lookups, "Brown", Cell(row, 61)),
+                greenId: NormalizeMasterValue(lookups, "Green", Cell(row, 62)),
+                milkyId: NormalizeMasterValue(lookups, "Milky", Cell(row, 63)),
+                lusterId: NormalizeMasterValue(lookups, "Luster", Cell(row, 65)),
                 buthId: Cell(row, 64),
-                nattsId: Cell(row, 72),
+                nattsId: NormalizeMasterValue(lookups, "Natts", Cell(row, 72)),
                 eyeClean: Cell(row, 75),
                 shadeId: "",
                 tableInclusion: "",
@@ -354,10 +379,10 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                 mfgSeriesId: Cell(row, 92),
                 mfgPacketId: Cell(row, 93),
                 roughId: "",
-                minesId: Cell(row, 131),
+                minesId: NormalizeMasterValue(lookups, "Mines", Cell(row, 131)),
                 actionType: action,
                 companyId: companyid,
-                sieveId: Cell(row, 6),
+                sieveId: NormalizeMasterValue(lookups, "Sieve", Cell(row, 6)),
                 masterCurrencyRate: CellFlt(row, 112),
                 masterCurrencyAmount: CellFlt(row, 113),
                 stockCurrencyRate: CellFlt(row, 114),

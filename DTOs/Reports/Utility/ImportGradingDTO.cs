@@ -1,4 +1,4 @@
-﻿namespace Dia_CoreAPI.DTOs.Reports.Utility
+namespace Dia_CoreAPI.DTOs.Reports.Utility
 {
     public class ImportGradingDTO
     {
@@ -72,5 +72,11 @@
     public class GetParameterValueDto
     {
         public string ParameterValue { get; set; } = string.Empty;
+    }
+
+    public class MasterOptionItemDto
+    {
+        public string Id { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
     }
 }
