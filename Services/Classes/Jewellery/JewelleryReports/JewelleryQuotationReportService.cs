@@ -31,6 +31,9 @@ namespace Dia_CoreAPI.Services.Classes.Jewellery.JewelleryReports
             _configuration = configuration;
         }
 
+        public Task<int> CheckUserPermissionAsync(string userTypeId, string formName, string actionType, string companyId)
+            => _repo.CheckUserPermissionAsync(userTypeId, formName, actionType, companyId);
+
         public async Task<IEnumerable<JewelleryStockSearchResponseDto>> GetJewelleryQuotationReportAsync(JewelleryStockSearchFilterDto filter, string companyId)
         {
             var rows = (await _repo.GetJewelleryQuotationReportAsync(filter, companyId)).ToList();
