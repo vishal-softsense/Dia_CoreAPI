@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -204,6 +204,101 @@ namespace Dia_CoreAPI.Repositories.Classes.Reports.Utility
                 });
             }
             return list;
+        }
+
+        public async Task<(List<MasterOptionItemDto> Categories, List<MasterOptionItemDto> ProductTypes)> GetItemClassificationMastersAsync(string companyId)
+        {
+            const string categorySql = @"
+                SELECT CategoryID AS [Id], ISNULL(CategoryName, CategoryID) AS [Name]
+                FROM TabCategoryMaster
+                WHERE ISNULL(CategoryID, '') <> ''
+                ORDER BY ISNULL(CategoryPriority, 9999), ID";
+
+            const string productTypeSql = @"
+                SELECT ProductTypeID AS [Id], ISNULL(ProductTypeName, ProductTypeID) AS [Name]
+                FROM TabProductTypeMaster
+                WHERE ISNULL(ProductTypeID, '') <> ''
+                ORDER BY ISNULL(ProductTypePriority, 9999), ID";
+
+            var categoryRows = await _db.SelectDataAdoDynamic(categorySql, companyId);
+            var productTypeRows = await _db.SelectDataAdoDynamic(productTypeSql, companyId);
+
+            var categories = categoryRows
+                .Select(row => new MasterOptionItemDto
+                {
+                    Id = GetString(row, "Id", "id"),
+                    Name = GetString(row, "Name", "name")
+                })
+                .Where(x => !string.IsNullOrWhiteSpace(x.Id))
+                .ToList();
+
+            var productTypes = productTypeRows
+                .Select(row => new MasterOptionItemDto
+                {
+                    Id = GetString(row, "Id", "id"),
+                    Name = GetString(row, "Name", "name")
+                })
+                .Where(x => !string.IsNullOrWhiteSpace(x.Id))
+                .ToList();
+
+            return (categories, productTypes);
+        }
+
+        public async Task<Dictionary<string, Dictionary<string, string>>> GetItemMasterLookupMapsAsync(string companyId)
+        {
+            var maps = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+
+            var allMasters = await _db.SelectDataFromSP<DTOs.BasicDataDto>("GetAllMasterDataForItemMaster", new Dictionary<string, object>(), companyId);
+            foreach (var row in allMasters)
+            {
+                var type = (row.Type ?? string.Empty).Trim();
+                var id = (row.ID ?? string.Empty).Trim();
+                if (string.IsNullOrEmpty(type) || string.IsNullOrEmpty(id))
+                    continue;
+                if (string.Equals(type, "ItemGroup", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                if (!maps.TryGetValue(type, out var map))
+                {
+                    map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    maps[type] = map;
+                }
+
+                map.TryAdd(id, id);
+                if (!string.IsNullOrWhiteSpace(row.Name))
+                    map.TryAdd(row.Name.Trim(), id);
+                if (!string.IsNullOrWhiteSpace(row.TextName))
+                    map.TryAdd(row.TextName.Trim(), id);
+            }
+
+            // Ensure authoritative TabCategoryMaster / TabProductTypeMaster IDs always win for Category & ProductType.
+            var (categories, productTypes) = await GetItemClassificationMastersAsync(companyId);
+            RegisterMasterList(maps, "Category", categories);
+            RegisterMasterList(maps, "ProductType", productTypes);
+
+            return maps;
+        }
+
+        private static void RegisterMasterList(
+            Dictionary<string, Dictionary<string, string>> maps,
+            string type,
+            List<MasterOptionItemDto> items)
+        {
+            if (!maps.TryGetValue(type, out var map))
+            {
+                map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                maps[type] = map;
+            }
+
+            foreach (var item in items)
+            {
+                var id = (item.Id ?? string.Empty).Trim();
+                if (string.IsNullOrEmpty(id))
+                    continue;
+                map[id] = id;
+                if (!string.IsNullOrWhiteSpace(item.Name))
+                    map.TryAdd(item.Name.Trim(), id);
+            }
         }
 
         // Legacy SaveItemMasterData / SaveAccGrpMasterData signatures are invoked from processor helpers.
