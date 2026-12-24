@@ -473,7 +473,9 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                 PartyName = header.PartyName,
                 AddressLine1 = header.AddressLine1,
                 AddressLine2 = header.AddressLine2,
-                AddressLine3 = header.AddressLine3,
+                AddressLine3 = await Dia_CoreAPI.Utilities.PartyAddressHelper.EnrichAddressLine3Async(
+                    _sqlDataAccess, companyId, header.PartyName, null,
+                    header.AddressLine1, header.AddressLine2, header.AddressLine3),
                 ShipVia = header.ShipVia,
                 Tracking = header.Tracking,
                 SalesPerson = header.SalesPersons ?? header.SalesPerson,

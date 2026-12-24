@@ -799,7 +799,9 @@ namespace Dia_CoreAPI.Repositories.Classes.Jewellery.JewelleryTransaction
                 PartyName = GetPrintDictString(header, "PartyName"),
                 AddressLine1 = GetPrintDictString(header, "AddressLine1"),
                 AddressLine2 = GetPrintDictString(header, "AddressLine2"),
-                AddressLine3 = GetPrintDictString(header, "AddressLine3"),
+                AddressLine3 = await Dia_CoreAPI.Utilities.PartyAddressHelper.EnrichAddressLine3Async(
+                    _sqlDataAccess, companyId, GetPrintDictString(header, "PartyName"), GetPrintDictString(header, "PartyCode"),
+                    GetPrintDictString(header, "AddressLine1"), GetPrintDictString(header, "AddressLine2"), GetPrintDictString(header, "AddressLine3")),
                 SalesPerson = GetPrintDictString(header, "SalesPerson"),
                 ContactPerson = GetPrintDictString(header, "ContactPerson"),
                 ShipVia = GetPrintDictString(header, "ShipVia"),

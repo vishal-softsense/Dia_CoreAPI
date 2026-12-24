@@ -608,6 +608,9 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
             };
 
             await PopulatePartyCityStateZipAsync(result, header.PartyCode, companyId);
+            result.AddressLine3 = await Dia_CoreAPI.Utilities.PartyAddressHelper.EnrichAddressLine3Async(
+                _sqlDataAccess, companyId, result.PartyName, header.PartyCode?.ToString(),
+                result.AddressLine1, result.AddressLine2, result.AddressLine3);
 
             // Fetch live sold (via MemoTranCode) and return carats per line so Status / SpCts / RtnCts are always accurate
             var liveLines = new List<MemoLineLiveRow>();
@@ -832,6 +835,9 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
             };
 
             await PopulatePartyCityStateZipAsync(result, null, companyId);
+            result.AddressLine3 = await Dia_CoreAPI.Utilities.PartyAddressHelper.EnrichAddressLine3Async(
+                _sqlDataAccess, companyId, result.PartyName, null,
+                result.AddressLine1, result.AddressLine2, result.AddressLine3);
 
             // Fetch live sold/return + Jewellery weights for Current Status rows (GetMixMemoReportData omits GrossWeight/TotalDiamondCarat/SJEW)
             var trnCodes = rows

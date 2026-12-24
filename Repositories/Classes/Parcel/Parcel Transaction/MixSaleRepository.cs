@@ -1256,7 +1256,9 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                 PartyName = GetPrintString(header, "PartyName"),
                 AddressLine1 = GetPrintString(header, "AddressLine1"),
                 AddressLine2 = GetPrintString(header, "AddressLine2"),
-                AddressLine3 = GetPrintString(header, "AddressLine3"),
+                AddressLine3 = await Dia_CoreAPI.Utilities.PartyAddressHelper.EnrichAddressLine3Async(
+                    _sqlDataAccess, companyId, GetPrintString(header, "PartyName"), GetPrintString(header, "PartyCode"),
+                    GetPrintString(header, "AddressLine1"), GetPrintString(header, "AddressLine2"), GetPrintString(header, "AddressLine3")),
                 InvDisc = GetPrintString(header, "InvDisc"),
                 SalesPersons = GetPrintString(header, "SalesPersons", "SalesPerson"),
                 ShipVia = GetPrintString(header, "ShipVia"),
