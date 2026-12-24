@@ -1000,7 +1000,7 @@ namespace Dia_CoreAPI.Services.Classes
                                         }
                                         if (!string.IsNullOrEmpty(tdcStr))
                                         {
-                                            wc.Item().PaddingTop(3).Row(wr =>
+                                            wc.Item().PaddingTop(string.IsNullOrEmpty(grossStr) ? 0 : 3).Row(wr =>
                                             {
                                                 wr.RelativeItem().AlignLeft().Text(tdcStr).FontSize(7.4f);
                                                 wr.AutoItem().AlignRight().Text("Carat").FontSize(7.4f);
