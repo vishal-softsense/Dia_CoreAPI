@@ -28,6 +28,7 @@ namespace Dia_CoreAPI.DTOs.Jewellery.JewelleryReports
     {
         public long trncode { get; set; }
         public long invcode { get; set; }
+        public string InvNo { get; set; } = string.Empty;
         public int Itemcode { get; set; }
         public string StockID { get; set; } = string.Empty;
         public string TrnDate { get; set; } = string.Empty;
