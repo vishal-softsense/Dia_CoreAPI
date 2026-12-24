@@ -848,7 +848,9 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                 PartyName = header.PartyName,
                 AddressLine1 = header.AddressLine1,
                 AddressLine2 = header.AddressLine2,
-                AddressLine3 = header.AddressLine3,
+                AddressLine3 = await Dia_CoreAPI.Utilities.PartyAddressHelper.EnrichAddressLine3Async(
+                    _sqlDataAccess, companyId, header.PartyName, null,
+                    header.AddressLine1, header.AddressLine2, header.AddressLine3),
                 ShipVia = header.ShipVia,
                 Tracking = header.Tracking,
                 SalesPerson = header.SalesPersons ?? header.SalesPerson,
@@ -988,7 +990,11 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                 PartyName = ConsStr(header, "Party", "PartyName", "party", "partyName"),
                 AddressLine1 = ConsStr(header, "AddressLine1", "addressLine1"),
                 AddressLine2 = ConsStr(header, "AddressLine2", "addressLine2"),
-                AddressLine3 = ConsStr(header, "AddressLine3", "addressLine3"),
+                AddressLine3 = await Dia_CoreAPI.Utilities.PartyAddressHelper.EnrichAddressLine3Async(
+                    _sqlDataAccess, companyId, ConsStr(header, "Party", "PartyName", "party", "partyName"),
+                    ConsStr(header, "PartyCode", "partyCode"),
+                    ConsStr(header, "AddressLine1", "addressLine1"), ConsStr(header, "AddressLine2", "addressLine2"),
+                    ConsStr(header, "AddressLine3", "addressLine3")),
                 ShipVia = ConsStr(header, "ShipVia", "shipVia"),
                 Tracking = ConsStr(header, "Tracking", "tracking"),
                 SalesPerson = ConsStr(header, "SalesPerson", "salesPerson"),
