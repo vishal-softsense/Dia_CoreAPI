@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Dia_CoreAPI.DTOs.Reports.Utility;
 
@@ -27,6 +27,8 @@ namespace Dia_CoreAPI.Repositories.Interfaces.Reports.Utility
         Task<bool> UpdateAskingPurchaseRateAsync(string lotNo, string purchaseRate, string askingRate, string companyId);
         Task<string[]> GetConvertAmountAsync(float curCode, float amount, float mCurBaseRate, string mCurOperator, float sCurBaseRate, string sCurOperator, string companyId);
         Task<List<SettingMasterItemDto>> GetSettingMasterListAsync(string companyId);
+        Task<(List<MasterOptionItemDto> Categories, List<MasterOptionItemDto> ProductTypes)> GetItemClassificationMastersAsync(string companyId);
+        Task<Dictionary<string, Dictionary<string, string>>> GetItemMasterLookupMapsAsync(string companyId);
 
         Task<bool> SaveItemMasterData(
             int itemCode, int itemSrno, string itemId, string itemName, string itemGroupId, string category,

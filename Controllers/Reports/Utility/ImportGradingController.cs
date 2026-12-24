@@ -144,6 +144,35 @@ namespace Dia_CoreAPI.Controllers.Reports.Utility
         [HttpPost("Inventory/ImportAskingRate")]
         public Task<IActionResult> ImportAskingRate([FromForm] ImportGradingDTO importData) => PostImportAsync(importData, _service.ImportAskingRateAsync);
 
+        [HttpGet("download-stock-template")]
+        public async Task<IActionResult> DownloadStockTemplate([FromQuery] string type)
+        {
+            try
+            {
+                var (success, fileBytes, fileName, errorMessage) = await _service.DownloadStockTemplateAsync(
+                    type,
+                    CompanyId,
+                    UserTypeId,
+                    _env.ContentRootPath ?? string.Empty);
+
+                if (!success || fileBytes == null)
+                {
+                    if (errorMessage == "You are not authorized to perform this task.")
+                        return StatusCode(403, new { success = false, message = errorMessage });
+                    return BadRequest(new { success = false, message = errorMessage ?? "Failed to generate stock template." });
+                }
+
+                return File(
+                    fileBytes,
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    fileName);
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, new { success = false, message = ex.Message });
+            }
+        }
+
         private async Task<IActionResult> PostImportAsync(
             ImportGradingDTO importData,
             Func<ImportGradingDTO, string, string, string, Task<ImportGradingResult>> action)
