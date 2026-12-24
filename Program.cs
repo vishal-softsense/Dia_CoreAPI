@@ -149,6 +149,9 @@ builder.Services.AddScoped<Dia_CoreAPI.Services.Interfaces.Parcel.Parcel_Transac
 builder.Services.AddScoped<Dia_CoreAPI.Repositories.Interfaces.Jewellery.JewelleryTransaction.IJewelleryPurchaseRepository, Dia_CoreAPI.Repositories.Classes.Jewellery.JewelleryTransaction.JewelleryPurchaseRepository>();
 builder.Services.AddScoped<Dia_CoreAPI.Services.Interfaces.Jewellery.JewelleryTransaction.IJewelleryPurchaseService, Dia_CoreAPI.Services.Classes.Jewellery.JewelleryTransaction.JewelleryPurchaseService>();
 
+builder.Services.AddScoped<Dia_CoreAPI.Repositories.Interfaces.Jewellery.JewelleryTransaction.IJewelleryQuotationRepository, Dia_CoreAPI.Repositories.Classes.Jewellery.JewelleryTransaction.JewelleryQuotationRepository>();
+builder.Services.AddScoped<Dia_CoreAPI.Services.Interfaces.Jewellery.JewelleryTransaction.IJewelleryQuotationService, Dia_CoreAPI.Services.Classes.Jewellery.JewelleryTransaction.JewelleryQuotationService>();
+
 // Stock & Account
 builder.Services.AddScoped<Dia_CoreAPI.Repositories.Interfaces.StockAccount.IParcelItemMasterRepository, Dia_CoreAPI.Repositories.Classes.StockAccount.ParcelItemMasterRepository>();
 builder.Services.AddScoped<Dia_CoreAPI.Services.Interfaces.StockAccount.IParcelItemMasterService, Dia_CoreAPI.Services.Classes.StockAccount.ParcelItemMasterService>();
@@ -200,6 +203,8 @@ builder.Services.AddScoped<IParcelDashboardService, ParcelDashboardService>();
 
 builder.Services.AddScoped<IJewStockMasterRepository, JewStockMasterRepository>();
 builder.Services.AddScoped<IJewStockMasterService, JewStockMasterService>();
+builder.Services.AddScoped<IJewDesignMasterRepository, JewDesignMasterRepository>();
+builder.Services.AddScoped<IJewDesignMasterService, JewDesignMasterService>();
 
 builder.Services.AddScoped<Dia_CoreAPI.Repositories.Interfaces.DiaAnalytics.IStockAnalyzeRepository, Dia_CoreAPI.Repositories.Classes.DiaAnalytics.StockAnalyzeRepository>();
 builder.Services.AddScoped<Dia_CoreAPI.Services.Interfaces.DiaAnalytics.IStockAnalyzeService, Dia_CoreAPI.Services.Classes.DiaAnalytics.StockAnalyzeService>();

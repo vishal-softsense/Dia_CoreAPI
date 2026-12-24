@@ -19,9 +19,23 @@ namespace Dia_CoreAPI.Controllers.Jewellery.JewelleryReports
             _service = service;
         }
 
+        private string GetUserTypeId() => User.FindFirst("UserTypeId")?.Value ?? "0";
+
         private string GetCompanyId()
         {
             return User.FindFirst("CompanyID")?.Value ?? throw new UnauthorizedAccessException("CompanyID missing from token.");
+        }
+
+        private async Task<bool> HasReportPermissionAsync(string companyId)
+        {
+            var userTypeId = GetUserTypeId();
+            string[] formNames = { "JewelleryQuotationReport", "Jewellery Quotation Report", "Jewellery Quatation Report", "Jew Stock Report" };
+            foreach (var formName in formNames)
+            {
+                if (await _service.CheckUserPermissionAsync(userTypeId, formName, "select", companyId) == 1)
+                    return true;
+            }
+            return false;
         }
 
         [HttpPost("search")]
@@ -31,6 +45,11 @@ namespace Dia_CoreAPI.Controllers.Jewellery.JewelleryReports
             try
             {
                 var companyId = GetCompanyId();
+                if (!await HasReportPermissionAsync(companyId))
+                {
+                    return Ok(new { Success = false, Message = "You are not authorized to perform this task." });
+                }
+
                 var data = await _service.GetJewelleryQuotationReportAsync(filter, companyId);
                 return Ok(new { Success = true, Data = data });
             }

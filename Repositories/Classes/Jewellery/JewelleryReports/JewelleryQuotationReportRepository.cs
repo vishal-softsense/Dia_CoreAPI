@@ -19,6 +19,29 @@ namespace Dia_CoreAPI.Repositories.Classes.Jewellery.JewelleryReports
             _db = db;
         }
 
+        public async Task<int> CheckUserPermissionAsync(string userTypeId, string formName, string actionType, string companyId)
+        {
+            string where = actionType switch
+            {
+                "insert" => " InsertData = 1 ",
+                "edit" => " EditData = 1 ",
+                "delete" => " DeleteData = 1 ",
+                "navigate" => " NavigateData = 1 ",
+                "select" => " SelectData = 1 ",
+                _ => string.Empty
+            };
+
+            var parameters = new Dictionary<string, object>
+            {
+                { "@UserTypeId", "'" + userTypeId + "'" },
+                { "@FormName", "'" + formName + "'" },
+                { "@Where", where }
+            };
+
+            var result = await _db.SelectDataFromSP<Dia_CoreAPI.DTOs.Masters.PermissionCheck>("GetUserPermission", parameters, companyId);
+            return result.Count();
+        }
+
         public async Task<IEnumerable<JewelleryStockSearchResponseDto>> GetJewelleryQuotationReportAsync(JewelleryStockSearchFilterDto filter, string companyId)
         {
             string dateVal = string.IsNullOrEmpty(filter.Date) ? DateTime.Now.ToString("yyyy-MM-dd") : filter.Date;
@@ -30,7 +53,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Jewellery.JewelleryReports
             {
                 if (show == "Sold")
                 {
-                    where += " And (CurStatus = ''Sold'' or Round((CONVERT(decimal(9,3),TotCarats + MemoIn )),3,1) = 0) ";
+                    where += " And CurStatus = ''Sold'' ";
                 }
                 else if (show == "Unsold")
                 {
