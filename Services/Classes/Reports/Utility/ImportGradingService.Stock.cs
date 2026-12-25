@@ -43,8 +43,12 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                     var itemCode = sql.GetLotNo("And LotNo In(''" + Cell(dt.Rows[i], 0).Replace("'", "''") + "'')");
                     sql.CommitTransaction();
 
-                    var category = NormalizeMasterValue(lookups, "Category", Cell(dt.Rows[i], 2));
-                    var productType = NormalizeMasterValue(lookups, "ProductType", Cell(dt.Rows[i], 3));
+                    int categoryCol = ResolveColumnIndex(dt, 2, "Category", "Stock Type", "StockType");
+                    int productTypeCol = ResolveColumnIndex(dt, 3, "ProductType", "Product Type", "Grown / Process Type", "Grown/Process Type", "Process Type");
+                    int weightCol = ResolveColumnIndex(dt, 11, "Opening Carat", "OpeningCarat", "Opening Weight", "Weight", "Carat", "Carats");
+
+                    var category = NormalizeMasterValue(lookups, "Category", Cell(dt.Rows[i], categoryCol));
+                    var productType = NormalizeMasterValue(lookups, "ProductType", Cell(dt.Rows[i], productTypeCol));
                     var itemGroupId = Cell(dt.Rows[i], 4).Trim();
                     float pcs = CellFlt(dt.Rows[i], 10);
                     var shapeId = NormalizeMasterValue(lookups, "Shape", Cell(dt.Rows[i], 5));
@@ -64,7 +68,7 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                         category: category,
                         productType: productType,
                         pcs: pcs,
-                        weight: CellDbl(dt.Rows[i], 11),
+                        weight: CellDbl(dt.Rows[i], weightCol),
                         shapeId: shapeId,
                         colorId: colorId,
                         sizeId: sizeId,
@@ -177,7 +181,8 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                         masterCurrencyAmount: CellFlt(dt.Rows[i], 17),
                         stockCurrencyRate: CellFlt(dt.Rows[i], 18),
                         stockCurrencyAmount: CellFlt(dt.Rows[i], 19),
-                        companyIdStr: companyId);
+                        companyIdStr: companyId,
+                        isParcel: true);
 
                     if (action == "insert") inserted++;
                     else updated++;
@@ -240,19 +245,119 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
             return new ImportGradingResult(true, FormatMasterUploadSummary("Solitaire Item Data", inserted, updated));
         }
 
+        private static int ResolveColumnIndex(DataTable dt, int fallbackIndex, params string[] headerAliases)
+        {
+            if (dt?.Columns != null && headerAliases != null)
+            {
+                foreach (var alias in headerAliases)
+                {
+                    for (int c = 0; c < dt.Columns.Count; c++)
+                    {
+                        if (string.Equals(dt.Columns[c].ColumnName?.Trim(), alias, StringComparison.OrdinalIgnoreCase))
+                            return c;
+                    }
+                }
+            }
+            return fallbackIndex;
+        }
+
         private static string NormalizeMasterValue(
             IReadOnlyDictionary<string, Dictionary<string, string>>? lookups,
             string masterType,
             string rawValue)
         {
             var trimmed = (rawValue ?? string.Empty).Trim();
-            if (string.IsNullOrEmpty(trimmed) || lookups == null)
+            if (string.IsNullOrEmpty(trimmed) || lookups == null || !lookups.TryGetValue(masterType, out var map))
                 return trimmed;
 
-            if (lookups.TryGetValue(masterType, out var map) && map.TryGetValue(trimmed, out var canonical))
+            if (map.TryGetValue(trimmed, out var canonical))
                 return canonical;
 
+            if (string.Equals(masterType, "Category", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(masterType, "ProductType", StringComparison.OrdinalIgnoreCase))
+            {
+                return ResolveClassificationMaster(map, trimmed);
+            }
+
             return trimmed;
+        }
+
+        private static string ResolveClassificationMaster(Dictionary<string, string> map, string rawValue)
+        {
+            string rawAlnum = KeepAlnumLower(rawValue);
+            if (string.IsNullOrEmpty(rawAlnum))
+                return rawValue;
+
+            // 1. Alphanumeric equality ignoring spaces/hyphens/underscores (e.g. "Lab-Grown Diamond", "Gemstone")
+            var alnumMatch = FindUniqueCanonical(map, entryKey => KeepAlnumLower(entryKey) == rawAlnum);
+            if (alnumMatch != null) return alnumMatch;
+
+            // 2a. Raw word tokens form a subset of a unique DB master (e.g. "LAB GROWN" -> "Lab Grown Diamond")
+            var rawTokens = TokenizeMasterWords(rawValue);
+            if (rawTokens.Count > 0)
+            {
+                var subsetMatch = FindUniqueCanonical(map, entryKey =>
+                {
+                    var candTokens = TokenizeMasterWords(entryKey);
+                    return candTokens.Count > 0 && rawTokens.All(rt => candTokens.Contains(rt));
+                });
+                if (subsetMatch != null) return subsetMatch;
+
+                // 2b. Reverse coverage when Excel is more verbose than DB master (e.g. "Lab Grown Diamond" -> "LAB GROWN")
+                var supersetMatch = FindUniqueCanonical(map, entryKey =>
+                {
+                    var candTokens = TokenizeMasterWords(entryKey);
+                    return candTokens.Count > 0 && candTokens.All(ct => rawTokens.Contains(ct));
+                });
+                if (supersetMatch != null) return supersetMatch;
+            }
+
+            // 3. Initialism / acronym match when unambiguous (e.g. "LGD" -> "Lab Grown Diamond")
+            if (rawAlnum.Length >= 2)
+            {
+                var acronymMatch = FindUniqueCanonical(map, entryKey =>
+                {
+                    var candTokens = TokenizeMasterWords(entryKey);
+                    if (candTokens.Count < 2) return false;
+                    var initials = string.Concat(candTokens.Select(t => t[0]));
+                    return initials == rawAlnum;
+                });
+                if (acronymMatch != null) return acronymMatch;
+            }
+
+            return rawValue;
+        }
+
+        private static string? FindUniqueCanonical(Dictionary<string, string> map, Func<string, bool> predicate)
+        {
+            string? matchedId = null;
+            foreach (var kvp in map)
+            {
+                if (!predicate(kvp.Key))
+                    continue;
+
+                if (matchedId == null)
+                    matchedId = kvp.Value;
+                else if (!string.Equals(matchedId, kvp.Value, StringComparison.OrdinalIgnoreCase))
+                    return null;
+            }
+            return matchedId;
+        }
+
+        private static string KeepAlnumLower(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return string.Empty;
+            return new string(value.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+        }
+
+        private static List<string> TokenizeMasterWords(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return new List<string>();
+            return Regex.Matches(value.ToLowerInvariant(), "[a-z0-9]+")
+                .Select(m => m.Value)
+                .Select(w => w.Length > 3 && w.EndsWith("s", StringComparison.Ordinal) ? w[..^1] : w)
+                .Where(w => w.Length > 0)
+                .ToList();
         }
 
         private Task<bool> SaveSolitaireRowAsync(
