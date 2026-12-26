@@ -32,13 +32,13 @@ namespace Dia_CoreAPI.Repositories.Classes.Reports.Utility
             float bottomBack, float bottomRate, float b2bBack, float b2bRate, float b2cBack, float b2cRate,
             string mfgSeriesId, string mfgPacketId, string roughId, string minesId, string actionType, int companyId,
             string sieveId, float masterCurrencyRate = 0, float masterCurrencyAmount = 0, float stockCurrencyRate = 0,
-            float stockCurrencyAmount = 0, string companyIdStr = "")
+            float stockCurrencyAmount = 0, string companyIdStr = "", bool isParcel = false)
         {
             var parameters = new Dictionary<string, object>
             {
                 { "@ItemCode", itemCode }, { "@ItemSrno", itemSrno }, { "@LotNo", itemId }, { "@ItemName", itemName },
                 { "@ItemGroupId", itemGroupId }, { "@Category", category }, { "@ProductType", productType }, { "@Pcs", pcs },
-                { "@Weight", 0 }, { "@CaratCL", weight }, { "@SieveId", sieveId }, { "@ShapeId", shapeId },
+                { "@Weight", isParcel ? weight : 0 }, { "@CaratCL", isParcel ? 0 : weight }, { "@SieveId", sieveId }, { "@ShapeId", shapeId },
                 { "@ColorId", colorId }, { "@SizeId", sizeId }, { "@ClarityId", clarityId }, { "@MRP", mrp },
                 { "@Back", back }, { "@AskingRate", askingRate }, { "@AskingAmount", askingAmount }, { "@BoxName", boxName },
                 { "@BoxRate", boxRate }, { "@CertId", certId }, { "@CertificateNo", certificateNo }, { "@HAID", haid },

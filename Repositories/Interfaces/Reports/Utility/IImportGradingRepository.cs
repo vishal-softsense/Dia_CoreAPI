@@ -53,7 +53,7 @@ namespace Dia_CoreAPI.Repositories.Interfaces.Reports.Utility
             float actualRate, float actualAmount, float bottomBack, float bottomRate, float b2bBack, float b2bRate,
             float b2cBack, float b2cRate, string mfgSeriesId, string mfgPacketId, string roughId, string minesId,
             string actionType, int companyId, string sieveId, float masterCurrencyRate = 0, float masterCurrencyAmount = 0,
-            float stockCurrencyRate = 0, float stockCurrencyAmount = 0, string companyIdStr = "");
+            float stockCurrencyRate = 0, float stockCurrencyAmount = 0, string companyIdStr = "", bool isParcel = false);
 
         Task<bool> SaveAccGrpMasterData(
             int accGrpCode, string accGrpName, string sName, int uGrCode, int accTypeCode, int acLevel,
