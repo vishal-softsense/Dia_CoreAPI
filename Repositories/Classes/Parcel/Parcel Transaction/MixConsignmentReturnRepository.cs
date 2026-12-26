@@ -202,12 +202,12 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                         cmd.Parameters.Add(new SqlParameter("@StockEffected", true));
                         cmd.Parameters.Add(new SqlParameter("@ExportDone", false));
                         cmd.Parameters.Add(new SqlParameter("@spcarats", 0.0));
-                        cmd.Parameters.Add(new SqlParameter("@FItemCode", 0));
-                        cmd.Parameters.Add(new SqlParameter("@TItemCode", 0));
+                        cmd.Parameters.Add(new SqlParameter("@FItemCode", (object)0));
+                        cmd.Parameters.Add(new SqlParameter("@TItemCode", (object)0));
                         cmd.Parameters.Add(new SqlParameter("@FItemRate", 0.0));
                         cmd.Parameters.Add(new SqlParameter("@TItemRate", 0.0));
-                        cmd.Parameters.Add(new SqlParameter("@FromSuratCode", 0));
-                        cmd.Parameters.Add(new SqlParameter("@AssorterCode", 0));
+                        cmd.Parameters.Add(new SqlParameter("@FromSuratCode", (object)0));
+                        cmd.Parameters.Add(new SqlParameter("@AssorterCode", (object)0));
                         cmd.Parameters.Add(new SqlParameter("@RoughCode", maxInvNo));
                         cmd.Parameters.Add(new SqlParameter("@MemoRemark", ""));
                         cmd.Parameters.Add(new SqlParameter("@UserCode", usercode));
@@ -278,6 +278,8 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
 
             if (!filter.ClearMemo)
                 strWhere += " and Format((SPT.carats - (SPT.ReturnCarats +SPT.spcarats)),''0.000'')<>''0.000''";
+            else
+                strWhere += " and Format((SPT.carats - (SPT.ReturnCarats +SPT.spcarats)),''0.000'')=''0.000''";
 
             return strWhere;
         }

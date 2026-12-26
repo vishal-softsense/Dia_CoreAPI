@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -94,7 +94,7 @@ namespace Dia_CoreAPI.Services.Classes.Parcel.Parcel_Reports
                         .Replace("\r\n", ",")
                         .Replace("\n", ",")
                         .Replace("\r", ",")
-                        .Replace(",", "''''");
+                        .Replace(",", "'',''");
 
                     sb.Append($" AND ( ver.Item IN (''{strTmpNewLine}'') OR ver.Stock_ID IN (''{strTmpNewLine}'') ) ");
                 }

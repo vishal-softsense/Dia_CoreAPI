@@ -668,6 +668,11 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
         {
             if (item == null) return;
 
+            bool isJewellery = string.Equals(item.StockType, "Jewellery", StringComparison.OrdinalIgnoreCase);
+            string? stockIdVal = !string.IsNullOrWhiteSpace(item.Stock_ID) ? item.Stock_ID : item.stockid;
+            if ((isJewellery || string.IsNullOrWhiteSpace(item.LotNo)) && !string.IsNullOrWhiteSpace(stockIdVal))
+                item.LotNo = stockIdVal;
+
             if (item.IssueCarats == 0 && item.Weight != 0)
                 item.IssueCarats = item.Weight;
 

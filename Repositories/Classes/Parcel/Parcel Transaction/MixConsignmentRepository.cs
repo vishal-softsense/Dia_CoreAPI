@@ -1577,7 +1577,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                     cmd.Parameters.Add(new SqlParameter("@memotrancode", im.MemoTransCode));
                     cmd.Parameters.Add(new SqlParameter("@StockEffected", stockEffected));
                     cmd.Parameters.Add(new SqlParameter("@ExportDone", false));
-                    float spCarats = im.MemoTransCode != 0 ? selectionCarats : 0f;
+                    float spCarats = im.MemoTransCode != 0 ? selectionCarats : im.SpCarats;
                     cmd.Parameters.Add(new SqlParameter("@spcarats", spCarats));
                     cmd.Parameters.Add(new SqlParameter("@FItemCode", (object)0));
                     cmd.Parameters.Add(new SqlParameter("@TItemCode", (object)0));
