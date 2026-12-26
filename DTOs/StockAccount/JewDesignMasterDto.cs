@@ -79,5 +79,54 @@ namespace Dia_CoreAPI.DTOs.StockAccount
         public List<DiamondDetails> Diamond { get; set; } = new();
         public List<SettingDetails> Setting { get; set; } = new();
     }
+
+    public class JewDesignReportFilterDto
+    {
+        public string? DesignName { get; set; }
+        public string? Category { get; set; }
+        public string? SubCategory { get; set; }
+        public string? MetalType { get; set; }
+        public string? Purity { get; set; }
+        public string? Color { get; set; }
+    }
+
+    public class JewDesignReportRowDto
+    {
+        public long ID { get; set; }
+        public string? DesignID { get; set; }
+        public string? ImagePath { get; set; }
+        public string? DesignName { get; set; }
+        public string? Category { get; set; }
+        public string? SubCategory { get; set; }
+        public string? MetalType { get; set; }
+        public string? Color { get; set; }
+        public string? Purity { get; set; }
+        public double GrossWeight { get; set; }
+        public double NetWeight { get; set; }
+        public double Rate { get; set; }
+        public double TotalMetalAmount { get; set; }
+        public double? TotalStoneCarat { get; set; }
+        public double? TotalStoneAmount { get; set; }
+        public float? MakingCharges { get; set; }
+        public float? TotalSettingCharges { get; set; }
+        public float? TotalHandlingCharges { get; set; }
+        public float? TotalCertificateCharges { get; set; }
+        public float? OtherCharges { get; set; }
+        public float? HallmarkCharges { get; set; }
+        public double FinalAmount { get; set; }
+
+        public string? DiamondStockID { get; set; }
+        public string? DiamondShape { get; set; }
+        public int DiamondPcs { get; set; }
+        public double DiamondCarat { get; set; }
+        public double DiamondPrice { get; set; }
+        public double DiamondAmount { get; set; }
+
+        public string? StoneStockID { get; set; }
+        public int StonePcs { get; set; }
+        public double StoneCarat { get; set; }
+        public double StonePrice { get; set; }
+        public double StoneAmount { get; set; }
+    }
 }
 

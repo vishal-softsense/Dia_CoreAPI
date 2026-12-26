@@ -33,6 +33,9 @@ namespace Dia_CoreAPI.Services.Classes.StockAccount
 
         public Task<bool> DeleteJewDesignAsync(long id, string companyId)
             => _repository.DeleteJewDesignAsync(id, companyId);
+
+        public Task<List<JewDesignReportRowDto>> GetJewDesignReportAsync(JewDesignReportFilterDto filter, string companyId)
+            => _repository.GetJewDesignReportAsync(filter, companyId);
     }
 }
 
