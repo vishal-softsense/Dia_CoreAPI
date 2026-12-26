@@ -1220,7 +1220,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Jewellery.JewelleryTransaction
                     cmd.Parameters.Add(new SqlParameter("@PColor", ""));
                     cmd.Parameters.Add(new SqlParameter("@PClarity", ""));
                     cmd.Parameters.Add(new SqlParameter("@COGS", 0.0f));
-                    cmd.Parameters.Add(new SqlParameter("@StockType", ""));
+                    cmd.Parameters.Add(new SqlParameter("@StockType", "Jewellery"));
                     cmd.Parameters.Add(new SqlParameter("@InvDescription", ""));
                     cmd.Parameters.Add(new SqlParameter("@ActionType", "insert"));
 
