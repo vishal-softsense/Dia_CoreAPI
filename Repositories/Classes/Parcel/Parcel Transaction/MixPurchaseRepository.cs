@@ -1415,7 +1415,9 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
 
                 // Rejection is IssueCarats - selection (Weight). Do not store that amount as return carats
                 // when the request only repeated the rejection in RtnCarats / ReturnCarats.
-                float selectionCarats = CaratFormatHelper.TruncateFloat(im.Weight, caratFormat);
+                // Jewellery stock views sum Carats as Pcs; guarantee Carats = Pcs when Weight is 0.
+                float rawWeight = isJewellery && im.Weight <= 0f && im.Pcs > 0 ? (float)im.Pcs : im.Weight;
+                float selectionCarats = CaratFormatHelper.TruncateFloat(rawWeight, caratFormat);
                 float issueCarats = CaratFormatHelper.TruncateFloat(im.IssueCarats != 0 ? im.IssueCarats : selectionCarats, caratFormat);
                 float rejection = issueCarats > selectionCarats ? CaratFormatHelper.TruncateFloat(issueCarats - selectionCarats, caratFormat) : 0f;
                 float submittedReturn = CaratFormatHelper.TruncateFloat(im.ReturnCarats != 0 ? im.ReturnCarats : (im.RtnCts != 0 ? im.RtnCts : im.RtnCarats), caratFormat);
