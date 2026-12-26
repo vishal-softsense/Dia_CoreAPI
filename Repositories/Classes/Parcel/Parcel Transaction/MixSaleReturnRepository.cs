@@ -624,8 +624,12 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
 
                 float rate = im.Rate;
                 float amount;
-                if (string.Equals(im.StockType, "Jewellery", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(im.StockType, "Diamond", StringComparison.OrdinalIgnoreCase) ||
+                if (string.Equals(im.StockType, "Jewellery", StringComparison.OrdinalIgnoreCase))
+                {
+                    float qty = im.Pcs > 0 ? im.Pcs : im.Weight;
+                    amount = qty * rate;
+                }
+                else if (string.Equals(im.StockType, "Diamond", StringComparison.OrdinalIgnoreCase) ||
                     string.IsNullOrWhiteSpace(im.StockType))
                 {
                     amount = im.Weight * rate;

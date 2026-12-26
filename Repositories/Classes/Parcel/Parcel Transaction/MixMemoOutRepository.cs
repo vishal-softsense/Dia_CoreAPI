@@ -1241,13 +1241,22 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
         private static string GetSCurOperatorToCon(string sCurOperator) =>
             sCurOperator == "*" ? "/" : "*";
 
-        // MVC GetLotNoDataForPSaleOtherCur
+        // MVC GetLotNoDataForPSaleOtherCur + Jewellery union so non-USD memos also load Jewellery stock
         private static string BuildMixMemoOtherCurSql(string strWhere, float sBaseRate, string sCurOperatorToCon)
         {
             if (sBaseRate <= 0) sBaseRate = 1;
-            return " SELECT  ItemName,LotNo,CASE WHEN ProductType = 'Shipping' THEN 'Shipping' ELSE 'Diamond' END AS StockType,Pcs,BalanceCarats3Dec ,Rate" + sCurOperatorToCon + sBaseRate +
-                " Rate,CASE WHEN ProductType = 'Shipping' THEN 0 ELSE OnHandCarats3Dec END AS Weight,0 MRP, 0 Back,format(Rate*BalanceCarats3Dec " + sCurOperatorToCon +
-                sBaseRate + " ,'0.00') as Amount,ShapeId,ColorId,ClarityId,SizeId,SieveId,CertId FROM ViewItemClosingStockDateWise(GETDATE()) WHERE 1=1 " + strWhere;
+            string rateExpr = "Rate " + sCurOperatorToCon + " " + sBaseRate.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return " SELECT * FROM (" +
+                " SELECT ItemName, LotNo, CASE WHEN ProductType = 'Shipping' THEN 'Shipping' ELSE 'Diamond' END AS StockType, Pcs, BalanceCarats3Dec, " +
+                rateExpr + " AS Rate, CASE WHEN ProductType = 'Shipping' THEN 0 ELSE OnHandCarats3Dec END AS Weight, 0 AS MRP, 0 AS Back, " +
+                " FORMAT(Rate * BalanceCarats3Dec " + sCurOperatorToCon + " " + sBaseRate.ToString(System.Globalization.CultureInfo.InvariantCulture) + ", '0.00') AS Amount, " +
+                " ShapeId, ColorId, ClarityId, SizeId, SieveId, CertId FROM ViewItemClosingStockDateWise(GETDATE()) " +
+                " UNION ALL " +
+                " SELECT ItemName, CAST(Stock_ID AS NVARCHAR(100)) AS LotNo, 'Jewellery' AS StockType, CAST(Carats AS INT) AS Pcs, BalanceCarats3Dec, " +
+                rateExpr + " AS Rate, OnHandCarats3Dec AS Weight, 0 AS MRP, 0 AS Back, " +
+                " FORMAT(Rate * OnHandCarats3Dec " + sCurOperatorToCon + " " + sBaseRate.ToString(System.Globalization.CultureInfo.InvariantCulture) + ", '0.00') AS Amount, " +
+                " NULL AS ShapeId, NULL AS ColorId, NULL AS ClarityId, NULL AS SizeId, NULL AS SieveId, NULL AS CertId FROM ViewJewelleryClosingStockDateWise(GETDATE()) " +
+                ") X WHERE 1=1 " + strWhere;
         }
 
         private static List<BasicDataDto> MapBasic(IEnumerable<StockBasic> source) =>

@@ -343,6 +343,25 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                 parameters,
                 companyId)).ToList();
 
+            // Fallback to Jewellery stock lookup for non-"Jew_" Stock_IDs if not returned by Mix
+            if (result.Count == 0)
+            {
+                string jewSql = $"EXEC [GetLotNoDataForAll] @Type = 'JewStockData',@Where = ' AND Stock_ID = ''{escaped}'' '";
+                var jewResult = (await _sqlDataAccess.SelectRawSql<MixSaleLotDetailDto>(jewSql, companyId)).ToList();
+                if (jewResult.Count > 0)
+                {
+                    foreach (var lot in jewResult)
+                    {
+                        if (string.IsNullOrWhiteSpace(lot.LotNo))
+                            lot.LotNo = lot.Stock_ID ?? lotNo;
+                        lot.StockType ??= "Jewellery";
+                        NormalizeLotDetail(lot);
+                    }
+                    await ApplyOnHandWeightsAsync(jewResult, companyId);
+                    return jewResult;
+                }
+            }
+
             foreach (var lot in result)
                 NormalizeLotDetail(lot);
 
@@ -980,6 +999,25 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
 
                         int MaxSPCode;
 
+                        var oldMemoCodes = new HashSet<long>();
+                        if (!string.Equals(salePur.Mode, "consignment", StringComparison.OrdinalIgnoreCase))
+                        {
+                            using (var cmd = new SqlCommand(
+                                "SELECT DISTINCT CAST(MemoTranCode AS BIGINT) FROM TabSalePurTran WHERE InvCode = @InvCode AND ISNULL(DeleteFlag, 0) = 0 AND ISNULL(MemoTranCode, 0) > 0",
+                                conn, trans))
+                            {
+                                cmd.Parameters.Add(new SqlParameter("@InvCode", Code));
+                                using (var reader = await cmd.ExecuteReaderAsync())
+                                {
+                                    while (await reader.ReadAsync())
+                                    {
+                                        if (!reader.IsDBNull(0))
+                                            oldMemoCodes.Add(reader.GetInt64(0));
+                                    }
+                                }
+                            }
+                        }
+
                         if (string.Equals(salePur.Mode, "consignment", StringComparison.OrdinalIgnoreCase))
                         {
                             int MaxInvNo;
@@ -1019,6 +1057,13 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                             conn, trans, salePur, items, MaxSPCode, Curcode,
                             MCurBaseRate, SCurBaseRate, MCurOperator, SCurOperator,
                             MCurCode, SCurCode, stockEffected, usercode, userId, companyId, isEdit: true);
+
+                        foreach (var im in items)
+                        {
+                            if (im.MemoTransCode > 0)
+                                oldMemoCodes.Add((long)im.MemoTransCode);
+                        }
+                        await SyncMemoSpCaratsAsync(conn, trans, oldMemoCodes, salePur.TrnDate);
 
                         using (var cmd = new SqlCommand("SP_DeleteJV", conn, trans))
                         {
@@ -1092,70 +1137,19 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                                 trnDate = Convert.ToDateTime(dateStr);
                         }
 
-                        var memoRows = new List<(float MemoTransCode, float Weight)>();
-                        using (var cmd = new SqlCommand("GetSalepurTran_Sale", conn, trans))
+                        var memoCodes = new HashSet<long>();
+                        using (var cmd = new SqlCommand(
+                            "SELECT DISTINCT CAST(MemoTranCode AS BIGINT) FROM TabSalePurTran WHERE InvCode = @InvCode AND ISNULL(DeleteFlag, 0) = 0 AND ISNULL(MemoTranCode, 0) > 0",
+                            conn, trans))
                         {
-                            cmd.CommandType = CommandType.StoredProcedure;
-                            cmd.Parameters.Add(new SqlParameter("@Where", " AND InvCode = " + id));
+                            cmd.Parameters.Add(new SqlParameter("@InvCode", id));
                             using (var reader = await cmd.ExecuteReaderAsync())
                             {
                                 while (await reader.ReadAsync())
                                 {
-                                    float memo = 0;
-                                    float weight = 0;
-                                    try
-                                    {
-                                        int memoOrd = reader.GetOrdinal("MemoTransCode");
-                                        if (!reader.IsDBNull(memoOrd))
-                                            memo = Convert.ToSingle(reader.GetValue(memoOrd));
-                                    }
-                                    catch { /* column may be MemoTranCode */ }
-
-                                    if (memo == 0)
-                                    {
-                                        try
-                                        {
-                                            int memoOrd = reader.GetOrdinal("MemoTranCode");
-                                            if (!reader.IsDBNull(memoOrd))
-                                                memo = Convert.ToSingle(reader.GetValue(memoOrd));
-                                        }
-                                        catch { }
-                                    }
-
-                                    try
-                                    {
-                                        int wOrd = reader.GetOrdinal("Weight");
-                                        if (!reader.IsDBNull(wOrd))
-                                            weight = Convert.ToSingle(reader.GetValue(wOrd));
-                                    }
-                                    catch
-                                    {
-                                        try
-                                        {
-                                            int wOrd = reader.GetOrdinal("Carats");
-                                            if (!reader.IsDBNull(wOrd))
-                                                weight = Convert.ToSingle(reader.GetValue(wOrd));
-                                        }
-                                        catch { }
-                                    }
-
-                                    if (memo > 0)
-                                        memoRows.Add((memo, weight));
+                                    if (!reader.IsDBNull(0))
+                                        memoCodes.Add(reader.GetInt64(0));
                                 }
-                            }
-                        }
-
-                        foreach (var row in memoRows)
-                        {
-                            using (var cmd = new SqlCommand("SP_UpdateMemo", conn, trans))
-                            {
-                                cmd.CommandType = CommandType.StoredProcedure;
-                                cmd.Parameters.Add(new SqlParameter("@code", row.MemoTransCode));
-                                cmd.Parameters.Add(new SqlParameter("@RtnDate", trnDate));
-                                cmd.Parameters.Add(new SqlParameter("@rtncts", 0f));
-                                cmd.Parameters.Add(new SqlParameter("@spcts", -CaratFormatHelper.TruncateFloat(row.Weight, 3)));
-                                cmd.Parameters.Add(new SqlParameter("@Actiontype", "memotosaletest"));
-                                await cmd.ExecuteNonQueryAsync();
                             }
                         }
 
@@ -1172,6 +1166,8 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                             cmd.Parameters.Add(new SqlParameter("@InvCode", id));
                             await cmd.ExecuteNonQueryAsync();
                         }
+
+                        await SyncMemoSpCaratsAsync(conn, trans, memoCodes, trnDate);
 
                         using (var cmd = new SqlCommand("SP_DeleteJV", conn, trans))
                         {
@@ -2166,31 +2162,65 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                     cmd.Parameters.Add(new SqlParameter("@PColor", pColor));
                     cmd.Parameters.Add(new SqlParameter("@PClarity", pClarity));
                     //cmd.Parameters.Add(new SqlParameter("@COGS", im.COGS));
-                    //cmd.Parameters.Add(new SqlParameter("@StockType", stockType));
                     cmd.Parameters.Add(new SqlParameter("@COGS", 0.0f));
-                    cmd.Parameters.Add(new SqlParameter("@StockType", im.StockType ?? "Diamond"));
+                    cmd.Parameters.Add(new SqlParameter("@StockType", stockType));
                     cmd.Parameters.Add(new SqlParameter("@InvDescription", im.InvDescription ?? ""));
                     cmd.Parameters.Add(new SqlParameter("@ActionType", "insert"));
                     await cmd.ExecuteNonQueryAsync();
                 }
 
-                string memoAction;
-                if (memoTransCode != 0 && returnCarats != 0)
-                    memoAction = "csalertn";
-                else if (memoTransCode != 0)
-                    memoAction = isEdit ? "memotosale" : "memotosaletest";
-                else
-                    memoAction = isEdit ? "memotosaletest" : "memotosale";
-
-                using (var cmd = new SqlCommand("SP_UpdateMemo", conn, trans))
+                if (memoTransCode != 0)
                 {
-                    cmd.CommandType = CommandType.StoredProcedure;
-                    cmd.Parameters.Add(new SqlParameter("@code", memoTransCode));
-                    cmd.Parameters.Add(new SqlParameter("@RtnDate", salePur.TrnDate));
-                    cmd.Parameters.Add(new SqlParameter("@rtncts", returnCarats));
-                    cmd.Parameters.Add(new SqlParameter("@spcts", selectionCarats));
-                    cmd.Parameters.Add(new SqlParameter("@Actiontype", memoAction));
-                    await cmd.ExecuteNonQueryAsync();
+                    string memoAction;
+                    if (returnCarats != 0)
+                        memoAction = "csalertn";
+                    else
+                        memoAction = isEdit ? "memotosale" : "memotosaletest";
+
+                    using (var cmd = new SqlCommand("SP_UpdateMemo", conn, trans))
+                    {
+                        cmd.CommandType = CommandType.StoredProcedure;
+                        cmd.Parameters.Add(new SqlParameter("@code", memoTransCode));
+                        cmd.Parameters.Add(new SqlParameter("@RtnDate", salePur.TrnDate));
+                        cmd.Parameters.Add(new SqlParameter("@rtncts", returnCarats));
+                        cmd.Parameters.Add(new SqlParameter("@spcts", selectionCarats));
+                        cmd.Parameters.Add(new SqlParameter("@Actiontype", memoAction));
+                        await cmd.ExecuteNonQueryAsync();
+                    }
+                }
+            }
+        }
+
+        private static async Task SyncMemoSpCaratsAsync(
+            SqlConnection conn,
+            SqlTransaction trans,
+            IEnumerable<long> memoCodes,
+            DateTime trnDate)
+        {
+            foreach (var memoCode in memoCodes.Where(c => c > 0).Distinct())
+            {
+                decimal liveSold = 0m;
+                using (var sumCmd = new SqlCommand(@"
+                    SELECT ISNULL(SUM(CASE WHEN StockType = 'Jewellery' AND ISNULL(Carats, 0) = 0 THEN ISNULL(Pcs, 0) ELSE ISNULL(Carats, 0) END), 0)
+                    FROM TabSalePurTran
+                    WHERE MemoTranCode = @MemoCode
+                      AND TrnType IN ('PSale','Sale','CSale','SJEW')
+                      AND ISNULL(DeleteFlag, 0) = 0", conn, trans))
+                {
+                    sumCmd.Parameters.Add(new SqlParameter("@MemoCode", memoCode));
+                    var obj = await sumCmd.ExecuteScalarAsync();
+                    if (obj != null && obj != DBNull.Value)
+                        liveSold = Convert.ToDecimal(obj);
+                }
+
+                using (var updCmd = new SqlCommand(
+                    "UPDATE TabSalePurTran SET SpCarats = @SpCarats, MemoReturnDate = CASE WHEN @SpCarats > 0 THEN @RtnDate ELSE MemoReturnDate END WHERE Code = @MemoCode",
+                    conn, trans))
+                {
+                    updCmd.Parameters.Add(new SqlParameter("@SpCarats", liveSold));
+                    updCmd.Parameters.Add(new SqlParameter("@RtnDate", trnDate));
+                    updCmd.Parameters.Add(new SqlParameter("@MemoCode", memoCode));
+                    await updCmd.ExecuteNonQueryAsync();
                 }
             }
         }
@@ -2501,16 +2531,22 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
             public float MemoTranCode { get; set; }
         }
 
-        private async Task<float> GetLotOnHandCaratsAsync(string lotNo, string companyId)
+        private async Task<float> GetLotOnHandCaratsAsync(string lotNo, string companyId, bool isJewellery = false)
         {
             if (string.IsNullOrWhiteSpace(lotNo)) return 0f;
             try
             {
                 var escaped = EscapeSql(lotNo);
-                string sql = IsJewelleryLotNo(lotNo)
+                bool preferJew = isJewellery || IsJewelleryLotNo(lotNo);
+                string primarySql = preferJew
                     ? "SELECT TOP 1 Stock_ID, OnHandCarats3Dec, BalanceCarats3Dec FROM ViewJewelleryClosingStockDateWise(GETDATE()) WHERE Stock_ID = '" + escaped + "'"
                     : "SELECT TOP 1 LotNo, OnHandCarats3Dec, BalanceCarats3Dec FROM ViewItemClosingStockDateWise(GETDATE()) WHERE LotNo = '" + escaped + "'";
-                var row = (await _sqlDataAccess.SelectRawSql<LotOnHandRow>(sql, companyId)).FirstOrDefault();
+                var row = (await _sqlDataAccess.SelectRawSql<LotOnHandRow>(primarySql, companyId)).FirstOrDefault();
+                if (row == null && !preferJew)
+                {
+                    string jewFallbackSql = "SELECT TOP 1 Stock_ID, OnHandCarats3Dec, BalanceCarats3Dec FROM ViewJewelleryClosingStockDateWise(GETDATE()) WHERE Stock_ID = '" + escaped + "'";
+                    row = (await _sqlDataAccess.SelectRawSql<LotOnHandRow>(jewFallbackSql, companyId)).FirstOrDefault();
+                }
                 if (row == null) return 0f;
                 float onHand = RoundCarat(row.OnHandCarats3Dec);
                 if (onHand == 0) onHand = RoundCarat(row.BalanceCarats3Dec);
@@ -2530,7 +2566,11 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                 float onHand = RoundCarat(lot.OnHandCarats3Dec);
                 if (onHand == 0) onHand = RoundCarat(lot.BalanceCarats3Dec);
                 if (onHand == 0)
-                    onHand = await GetLotOnHandCaratsAsync(lot.LotNo ?? lot.Stock_ID ?? "", companyId);
+                {
+                    bool isJew = string.Equals(lot.StockType, "Jewellery", StringComparison.OrdinalIgnoreCase)
+                        || !string.IsNullOrWhiteSpace(lot.Stock_ID);
+                    onHand = await GetLotOnHandCaratsAsync(lot.LotNo ?? lot.Stock_ID ?? "", companyId, isJew);
+                }
                 if (onHand <= 0) continue;
                 lot.OnHandCarats3Dec = onHand;
                 lot.Weight = onHand;

@@ -110,6 +110,8 @@ namespace Dia_CoreAPI.DTOs.Parcel.Parcel_Transaction
     {
         public int SrNo { get; set; }
         public string? LotNo { get; set; }
+        public string? Stock_ID { get; set; }
+        public string? stockid { get; set; }
         public string? ItemName { get; set; }
         public string? Shape { get; set; }
         public string? ShapeId { get; set; }
@@ -159,6 +161,8 @@ namespace Dia_CoreAPI.DTOs.Parcel.Parcel_Transaction
     public class MixPurchaseReturnLotDetailDto
     {
         public string? LotNo { get; set; }
+        public string? Stock_ID { get; set; }
+        public string? stockid { get; set; }
         public string? ItemName { get; set; }
         public float Weight { get; set; }
         public string? Carats { get; set; }
@@ -195,6 +199,8 @@ namespace Dia_CoreAPI.DTOs.Parcel.Parcel_Transaction
     public class MixPurchaseReturnAddLotRequest
     {
         public string? LotNo { get; set; }
+        public string? Stock_ID { get; set; }
+        public string? stockid { get; set; }
         public string? ItemName { get; set; }
         public string? ShapeId { get; set; }
         public string? SizeId { get; set; }
