@@ -1063,7 +1063,10 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
 
                 string itemName = !string.IsNullOrWhiteSpace(im.ItemName) ? im.ItemName : im.LotNo ?? "";
 
-                float issueCarats = im.IssueCarats != 0 ? im.IssueCarats : im.Weight;
+                bool isJewellery = string.Equals(im.StockType, "Jewellery", StringComparison.OrdinalIgnoreCase);
+                float rawWeight = isJewellery && im.Weight <= 0f && im.Pcs > 0 ? (float)im.Pcs : im.Weight;
+                float selectionCarats = CaratFormatHelper.TruncateFloat(rawWeight, caratFormat);
+                float issueCarats = im.IssueCarats != 0 ? im.IssueCarats : selectionCarats;
                 string pShape = im.PShape ?? im.Shape ?? im.ShapeId ?? "";
                 string pSize = im.PSize ?? im.Size ?? "";
                 string pSieve = im.PSieve ?? im.Sieve ?? im.SieveId ?? "";
@@ -1082,7 +1085,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                     cmd.Parameters.Add(new SqlParameter("@InvCode", invCode));
                     cmd.Parameters.Add(new SqlParameter("@ItemCode", maxItemCode));
                     cmd.Parameters.Add(new SqlParameter("@ItemName", itemName));
-                    cmd.Parameters.Add(new SqlParameter("@Carats", CaratFormatHelper.TruncateFloat(im.Weight, caratFormat)));
+                    cmd.Parameters.Add(new SqlParameter("@Carats", selectionCarats));
                     cmd.Parameters.Add(new SqlParameter("@Pcs", im.Pcs));
                     cmd.Parameters.Add(new SqlParameter("@Rate", Convert.ToDouble(im.Rate.ToString("N2"))));
                     cmd.Parameters.Add(new SqlParameter("@MRP", im.MRP));

@@ -938,7 +938,9 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
 
                 string itemName = !string.IsNullOrWhiteSpace(im.ItemName) ? im.ItemName : im.LotNo ?? "";
 
-                float selectionCarats = CaratFormatHelper.TruncateFloat(im.Weight, caratFormat);
+                bool isJewellery = string.Equals(im.StockType, "Jewellery", StringComparison.OrdinalIgnoreCase);
+                float rawWeight = isJewellery && im.Weight <= 0f && im.Pcs > 0 ? (float)im.Pcs : im.Weight;
+                float selectionCarats = CaratFormatHelper.TruncateFloat(rawWeight, caratFormat);
                 float issueCarats = CaratFormatHelper.TruncateFloat(im.IssueCarats != 0 ? im.IssueCarats : selectionCarats, caratFormat);
                 float returnCarats = CaratFormatHelper.TruncateFloat(im.ReturnCarats, caratFormat);
                 string pShape = im.PShape ?? im.Shape ?? im.ShapeId ?? "";

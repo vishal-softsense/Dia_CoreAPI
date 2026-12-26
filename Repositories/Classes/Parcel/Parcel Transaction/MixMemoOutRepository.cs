@@ -1247,14 +1247,16 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
             if (sBaseRate <= 0) sBaseRate = 1;
             string rateExpr = "Rate " + sCurOperatorToCon + " " + sBaseRate.ToString(System.Globalization.CultureInfo.InvariantCulture);
             return " SELECT * FROM (" +
-                " SELECT ItemName, LotNo, CASE WHEN ProductType = 'Shipping' THEN 'Shipping' ELSE 'Diamond' END AS StockType, Pcs, BalanceCarats3Dec, " +
+                " SELECT ItemName COLLATE DATABASE_DEFAULT AS ItemName, LotNo COLLATE DATABASE_DEFAULT AS LotNo, " +
+                " CASE WHEN ProductType = 'Shipping' THEN 'Shipping' ELSE 'Diamond' END COLLATE DATABASE_DEFAULT AS StockType, Pcs, BalanceCarats3Dec, " +
                 rateExpr + " AS Rate, CASE WHEN ProductType = 'Shipping' THEN 0 ELSE OnHandCarats3Dec END AS Weight, 0 AS MRP, 0 AS Back, " +
-                " FORMAT(Rate * BalanceCarats3Dec " + sCurOperatorToCon + " " + sBaseRate.ToString(System.Globalization.CultureInfo.InvariantCulture) + ", '0.00') AS Amount, " +
+                " FORMAT(Rate * BalanceCarats3Dec " + sCurOperatorToCon + " " + sBaseRate.ToString(System.Globalization.CultureInfo.InvariantCulture) + ", '0.00') COLLATE DATABASE_DEFAULT AS Amount, " +
                 " ShapeId, ColorId, ClarityId, SizeId, SieveId, CertId FROM ViewItemClosingStockDateWise(GETDATE()) " +
                 " UNION ALL " +
-                " SELECT ItemName, CAST(Stock_ID AS NVARCHAR(100)) AS LotNo, 'Jewellery' AS StockType, CAST(Carats AS INT) AS Pcs, BalanceCarats3Dec, " +
+                " SELECT ItemName COLLATE DATABASE_DEFAULT AS ItemName, CAST(Stock_ID AS NVARCHAR(100)) COLLATE DATABASE_DEFAULT AS LotNo, " +
+                " 'Jewellery' COLLATE DATABASE_DEFAULT AS StockType, CAST(Carats AS INT) AS Pcs, BalanceCarats3Dec, " +
                 rateExpr + " AS Rate, OnHandCarats3Dec AS Weight, 0 AS MRP, 0 AS Back, " +
-                " FORMAT(Rate * OnHandCarats3Dec " + sCurOperatorToCon + " " + sBaseRate.ToString(System.Globalization.CultureInfo.InvariantCulture) + ", '0.00') AS Amount, " +
+                " FORMAT(Rate * OnHandCarats3Dec " + sCurOperatorToCon + " " + sBaseRate.ToString(System.Globalization.CultureInfo.InvariantCulture) + ", '0.00') COLLATE DATABASE_DEFAULT AS Amount, " +
                 " NULL AS ShapeId, NULL AS ColorId, NULL AS ClarityId, NULL AS SizeId, NULL AS SieveId, NULL AS CertId FROM ViewJewelleryClosingStockDateWise(GETDATE()) " +
                 ") X WHERE 1=1 " + strWhere;
         }
@@ -1784,7 +1786,9 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
 
                 string itemName = !string.IsNullOrWhiteSpace(im.ItemName) ? im.ItemName! : (im.LotNo ?? "");
 
-                float itemWeight = CaratFormatHelper.TruncateFloat(im.Weight, caratFormat);
+                bool isJewellery = string.Equals(stockType, "Jewellery", StringComparison.OrdinalIgnoreCase);
+                float rawWeight = isJewellery && im.Weight <= 0f && im.Pcs > 0 ? (float)im.Pcs : im.Weight;
+                float itemWeight = CaratFormatHelper.TruncateFloat(rawWeight, caratFormat);
                 double returnCarats = 0;
                 float spCarats = 0;
 
