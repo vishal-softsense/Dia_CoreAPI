@@ -41,6 +41,96 @@ namespace Dia_CoreAPI.Controllers.StockAccount
             return perm == 1;
         }
 
+        private async Task<bool> HasDesignReportPermissionAsync(string actionType, string companyId)
+        {
+            var userTypeId = GetUserTypeId();
+            int perm = await _service.CheckUserPermissionAsync(userTypeId, "Jew Design Report", actionType, companyId);
+            if (perm == 1) return true;
+
+            perm = await _service.CheckUserPermissionAsync(userTypeId, "Jewellery Design Report", actionType, companyId);
+            return perm == 1;
+        }
+
+        [HttpGet("report-dropdowns")]
+        public async Task<IActionResult> GetDesignReportDropdowns()
+        {
+            try
+            {
+                var companyId = GetCompanyId();
+                if (!await HasDesignReportPermissionAsync("select", companyId))
+                {
+                    return Ok(new
+                    {
+                        Success = false,
+                        Message = "You are not authorized to perform this task."
+                    });
+                }
+
+                var designsTask = _service.GetJewDesignListAsync(companyId, "");
+                var dropdownTask = _stockService.GetAddMountingStockDataAsync(companyId);
+
+                await Task.WhenAll(designsTask, dropdownTask);
+
+                var designNames = designsTask.Result
+                    .Select(d => !string.IsNullOrWhiteSpace(d.DesignName) ? d.DesignName!.Trim() : (d.DesignID ?? string.Empty).Trim())
+                    .Where(n => !string.IsNullOrEmpty(n))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(n => n)
+                    .ToList();
+
+                return Ok(new
+                {
+                    Success = true,
+                    Data = new
+                    {
+                        Designs = designNames,
+                        DropdownData = dropdownTask.Result
+                    }
+                });
+            }
+            catch (Exception ex)
+            {
+                return BadRequest(new
+                {
+                    Success = false,
+                    Message = ex.Message
+                });
+            }
+        }
+
+        [HttpPost("report")]
+        public async Task<IActionResult> GetDesignReport([FromBody] JewDesignReportFilterDto? filter)
+        {
+            try
+            {
+                var companyId = GetCompanyId();
+                if (!await HasDesignReportPermissionAsync("select", companyId))
+                {
+                    return Ok(new
+                    {
+                        Success = false,
+                        Message = "You are not authorized to perform this task."
+                    });
+                }
+
+                var rows = await _service.GetJewDesignReportAsync(filter ?? new JewDesignReportFilterDto(), companyId);
+
+                return Ok(new
+                {
+                    Success = true,
+                    Data = rows
+                });
+            }
+            catch (Exception ex)
+            {
+                return BadRequest(new
+                {
+                    Success = false,
+                    Message = ex.Message
+                });
+            }
+        }
+
         [HttpGet("design-list")]
         public async Task<IActionResult> GetDesignList()
         {

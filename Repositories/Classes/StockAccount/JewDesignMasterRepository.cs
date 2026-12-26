@@ -294,6 +294,143 @@ namespace Dia_CoreAPI.Repositories.Classes.StockAccount
             return result > 0;
         }
 
+        public async Task<List<JewDesignReportRowDto>> GetJewDesignReportAsync(JewDesignReportFilterDto filter, string companyId)
+        {
+            var whereParts = new List<string>();
+
+            static string EscapeSql(string value) => value.Trim().Replace("'", "''");
+
+            if (!string.IsNullOrWhiteSpace(filter?.DesignName))
+                whereParts.Add($" AND (DesignName = '{EscapeSql(filter.DesignName)}' OR DesignID = '{EscapeSql(filter.DesignName)}')");
+
+            if (!string.IsNullOrWhiteSpace(filter?.Category))
+                whereParts.Add($" AND Category = '{EscapeSql(filter.Category)}'");
+
+            if (!string.IsNullOrWhiteSpace(filter?.SubCategory))
+                whereParts.Add($" AND SubCategory = '{EscapeSql(filter.SubCategory)}'");
+
+            if (!string.IsNullOrWhiteSpace(filter?.MetalType))
+                whereParts.Add($" AND MetalType = '{EscapeSql(filter.MetalType)}'");
+
+            if (!string.IsNullOrWhiteSpace(filter?.Purity))
+                whereParts.Add($" AND Purity = '{EscapeSql(filter.Purity)}'");
+
+            if (!string.IsNullOrWhiteSpace(filter?.Color))
+                whereParts.Add($" AND Color = '{EscapeSql(filter.Color)}'");
+
+            string whereClause = string.Concat(whereParts);
+            var designs = (await GetJewDesignListAsync(companyId, whereClause)).ToList();
+            var mergedList = new List<JewDesignReportRowDto>();
+
+            foreach (var design in designs)
+            {
+                var diamondParam = new Dictionary<string, object>
+                {
+                    { "@Type", "GetJewDiamondDetails" },
+                    { "@Where", $" AND JewCode = {design.ID} " }
+                };
+
+                var jewDiamondData = (await _sqlDataAccess.SelectDataFromSP<GetJewDiamond>("GetALLMasterList", diamondParam, companyId)).ToList();
+                float settingCharges = design.TotalSettingCharges != 0 ? design.TotalSettingCharges : design.SettingCharges;
+                string displayDesignName = !string.IsNullOrWhiteSpace(design.DesignName)
+                    ? design.DesignName
+                    : (design.DesignID ?? string.Empty);
+
+                if (jewDiamondData.Count > 0)
+                {
+                    var diamonds = jewDiamondData
+                        .Where(d => string.Equals(d.DiamondType, "Natural Diamond", StringComparison.OrdinalIgnoreCase)
+                                 || string.Equals(d.DiamondType, "Lab Grown Diamond", StringComparison.OrdinalIgnoreCase))
+                        .ToList();
+
+                    var stones = jewDiamondData
+                        .Where(d => string.Equals(d.DiamondType, "Gem Stone", StringComparison.OrdinalIgnoreCase)
+                                 || string.Equals(d.DiamondType, "Pearl", StringComparison.OrdinalIgnoreCase)
+                                 || (!string.Equals(d.DiamondType, "Natural Diamond", StringComparison.OrdinalIgnoreCase)
+                                     && !string.Equals(d.DiamondType, "Lab Grown Diamond", StringComparison.OrdinalIgnoreCase)))
+                        .ToList();
+
+                    int maxCount = Math.Max(diamonds.Count, stones.Count);
+
+                    for (int i = 0; i < maxCount; i++)
+                    {
+                        var diamond = i < diamonds.Count ? diamonds[i] : null;
+                        var stone = i < stones.Count ? stones[i] : null;
+                        bool isFirst = i == 0;
+
+                        mergedList.Add(new JewDesignReportRowDto
+                        {
+                            ID = design.ID,
+                            DesignID = isFirst ? design.DesignID : null,
+                            ImagePath = isFirst ? design.ImagePath : null,
+                            DesignName = isFirst ? displayDesignName : null,
+                            Category = isFirst ? design.Category : null,
+                            SubCategory = isFirst ? design.SubCategory : null,
+                            MetalType = isFirst ? design.MetalType : null,
+                            Color = isFirst ? design.Color : null,
+                            Purity = isFirst ? design.Purity : null,
+                            GrossWeight = isFirst ? design.GrossWeight : 0d,
+                            NetWeight = isFirst ? design.NetWeight : 0d,
+                            Rate = isFirst ? design.MetalPriceGm : 0d,
+                            TotalMetalAmount = isFirst ? design.TotalMetalAmount : 0d,
+                            TotalStoneCarat = isFirst ? design.TotalStoneCarat : (double?)null,
+                            TotalStoneAmount = isFirst ? design.TotalStoneAmount : (double?)null,
+                            MakingCharges = isFirst ? design.MakingCharges : (float?)null,
+                            TotalSettingCharges = isFirst ? settingCharges : (float?)null,
+                            TotalHandlingCharges = isFirst ? design.TotalHandlingCharges : (float?)null,
+                            TotalCertificateCharges = isFirst ? design.TotalCertificateCharges : (float?)null,
+                            OtherCharges = isFirst ? design.OtherCharges : (float?)null,
+                            HallmarkCharges = isFirst ? design.HallmarkCharges : (float?)null,
+                            FinalAmount = isFirst ? design.FinalAmount : 0d,
+
+                            DiamondStockID = diamond?.DiamondLotNo,
+                            DiamondShape = diamond?.DiamondShape,
+                            DiamondPcs = diamond?.DiamondPcs ?? 0,
+                            DiamondCarat = diamond?.DiamondCarat ?? 0d,
+                            DiamondPrice = diamond?.DiamondPrice ?? 0d,
+                            DiamondAmount = diamond?.DiamondAmount ?? 0d,
+
+                            StoneStockID = stone?.DiamondLotNo,
+                            StonePcs = stone?.DiamondPcs ?? 0,
+                            StoneCarat = stone?.DiamondCarat ?? 0d,
+                            StonePrice = stone?.DiamondPrice ?? 0d,
+                            StoneAmount = stone?.DiamondAmount ?? 0d
+                        });
+                    }
+                }
+                else
+                {
+                    mergedList.Add(new JewDesignReportRowDto
+                    {
+                        ID = design.ID,
+                        DesignID = design.DesignID,
+                        ImagePath = design.ImagePath,
+                        DesignName = displayDesignName,
+                        Category = design.Category,
+                        SubCategory = design.SubCategory,
+                        MetalType = design.MetalType,
+                        Color = design.Color,
+                        Purity = design.Purity,
+                        GrossWeight = design.GrossWeight,
+                        NetWeight = design.NetWeight,
+                        Rate = design.MetalPriceGm,
+                        TotalMetalAmount = design.TotalMetalAmount,
+                        TotalStoneCarat = design.TotalStoneCarat,
+                        TotalStoneAmount = design.TotalStoneAmount,
+                        MakingCharges = design.MakingCharges,
+                        TotalSettingCharges = settingCharges,
+                        TotalHandlingCharges = design.TotalHandlingCharges,
+                        TotalCertificateCharges = design.TotalCertificateCharges,
+                        OtherCharges = design.OtherCharges,
+                        HallmarkCharges = design.HallmarkCharges,
+                        FinalAmount = design.FinalAmount
+                    });
+                }
+            }
+
+            return mergedList;
+        }
+
         private async Task<long> GetMaxJewCodeAsync(string companyId)
         {
             var param = new Dictionary<string, object>
