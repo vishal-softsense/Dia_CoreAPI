@@ -1148,61 +1148,83 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                     foreach (var row in group)
                     {
                         string diamondLotNo = Col(row, "DiamondLotNo").Trim();
+                        int diamondPcs = ColInt(row, "DiamondPcs");
+                        double diamondCarat = ColDbl(row, "DiamondCarat");
+                        float diamondPrice = (float)ColDbl(row, "DiamondPrice");
+                        double diamondAmount = ColDbl(row, "DiamondAmount");
+                        bool hasDiamondValues = diamondPcs > 0 || diamondCarat > 0 || diamondAmount > 0;
+                        int maxItemCode = 0;
 
-                        // MVC: Diamond Lot Number is required for every detail row
-                        if (string.IsNullOrWhiteSpace(diamondLotNo))
-                            return FailJewelleryUpload(sql, $"Diamond Lot Number is missing for Stock ID : {stockId}");
-
-                        // Fast cached TabItemMaster lookup (avoids scanning heavy closing-stock views 82+ times)
-                        if (!lotSpecsCache.TryGetValue(diamondLotNo, out var lotInfo))
+                        if (!string.IsNullOrWhiteSpace(diamondLotNo))
                         {
-                            lotInfo = sql.GetLotItemSpecsByLotNo(diamondLotNo);
-                            if (lotInfo.ItemCode <= 0)
+                            // Fast cached TabItemMaster lookup (avoids scanning heavy closing-stock views 82+ times)
+                            if (!lotSpecsCache.TryGetValue(diamondLotNo, out var lotInfo))
                             {
-                                // Fallback: normalize accidental double spaces in Excel (e.g. "CVD RADIANT  3.90 X 2.70")
-                                string normalizedLotNo = Regex.Replace(diamondLotNo, @"\s+", " ");
-                                if (!string.Equals(normalizedLotNo, diamondLotNo, StringComparison.Ordinal))
-                                    lotInfo = sql.GetLotItemSpecsByLotNo(normalizedLotNo);
+                                lotInfo = sql.GetLotItemSpecsByLotNo(diamondLotNo);
+                                if (lotInfo.ItemCode <= 0)
+                                {
+                                    // Fallback: normalize accidental double spaces in Excel (e.g. "CVD RADIANT  3.90 X 2.70")
+                                    string normalizedLotNo = Regex.Replace(diamondLotNo, @"\s+", " ");
+                                    if (!string.Equals(normalizedLotNo, diamondLotNo, StringComparison.Ordinal))
+                                        lotInfo = sql.GetLotItemSpecsByLotNo(normalizedLotNo);
+                                }
+                                lotSpecsCache[diamondLotNo] = lotInfo;
                             }
-                            lotSpecsCache[diamondLotNo] = lotInfo;
-                        }
 
-                        if (lotInfo.ItemCode <= 0 || lotInfo.Specs == null)
-                            return FailJewelleryUpload(sql, $"Diamond Lot Number '{diamondLotNo}' does not exist in Master.");
+                            if (lotInfo.ItemCode <= 0 || lotInfo.Specs == null)
+                                return FailJewelleryUpload(sql, $"Diamond Lot Number '{diamondLotNo}' does not exist in Master.");
 
-                        int maxItemCode = lotInfo.ItemCode;
-                        var lot = lotInfo.Specs;
-                        string resolvedLotNo = !string.IsNullOrWhiteSpace(lot.LotNo) ? lot.LotNo : diamondLotNo;
+                            maxItemCode = lotInfo.ItemCode;
+                            var lot = lotInfo.Specs;
+                            string resolvedLotNo = !string.IsNullOrWhiteSpace(lot.LotNo) ? lot.LotNo : diamondLotNo;
 
-                        // DIAMOND SAVE: shape/size/sieve/color/clarity from TabItemMaster (lot master), not Excel
-                        sql.SaveStockDiamondDetailsData(
-                            null,
-                            Convert.ToInt32(jewCode),
-                            maxItemCode,
-                            resolvedLotNo,
-                            NormalizeDiamondType(Col(row, "DiamondType")),
-                            lot.ShapeId,
-                            lot.SizeId,
-                            lot.SieveId,
-                            lot.ColorId,
-                            lot.ClarityId,
-                            ColInt(row, "DiamondPcs"),
-                            ColDbl(row, "DiamondCarat"),
-                            (float)ColDbl(row, "DiamondPrice"),
-                            ColDbl(row, "DiamondAmount"),
-                            Col(row, "DiamondLab"),
-                            "InsertStockDiamond",
-                            companyid);
-                        detailRows++;
-
-                        // MVC STONE SAVE
-                        if (!string.IsNullOrWhiteSpace(Col(row, "StoneLotNo")))
-                        {
+                            // DIAMOND SAVE: shape/size/sieve/color/clarity from TabItemMaster (lot master), not Excel
                             sql.SaveStockDiamondDetailsData(
                                 null,
                                 Convert.ToInt32(jewCode),
                                 maxItemCode,
-                                Col(row, "StoneLotNo"),
+                                resolvedLotNo,
+                                NormalizeDiamondType(Col(row, "DiamondType")),
+                                lot.ShapeId,
+                                lot.SizeId,
+                                lot.SieveId,
+                                lot.ColorId,
+                                lot.ClarityId,
+                                diamondPcs,
+                                diamondCarat,
+                                diamondPrice,
+                                diamondAmount,
+                                Col(row, "DiamondLab"),
+                                "InsertStockDiamond",
+                                companyid);
+                            detailRows++;
+                        }
+                        else if (hasDiamondValues)
+                        {
+                            // Diamond Pcs/Carat/Amount entered without a Diamond Lot Number
+                            return FailJewelleryUpload(sql, $"Diamond Lot Number is missing for Stock ID : {stockId}");
+                        }
+
+                        // MVC STONE SAVE (works with or without diamond details on the same row)
+                        string stoneLotNo = Col(row, "StoneLotNo").Trim();
+                        if (!string.IsNullOrWhiteSpace(stoneLotNo))
+                        {
+                            int stoneItemCode = maxItemCode;
+                            if (stoneItemCode <= 0)
+                            {
+                                if (!lotSpecsCache.TryGetValue(stoneLotNo, out var stoneLotInfo))
+                                {
+                                    stoneLotInfo = sql.GetLotItemSpecsByLotNo(stoneLotNo);
+                                    lotSpecsCache[stoneLotNo] = stoneLotInfo;
+                                }
+                                stoneItemCode = stoneLotInfo.ItemCode > 0 ? stoneLotInfo.ItemCode : 0;
+                            }
+
+                            sql.SaveStockDiamondDetailsData(
+                                null,
+                                Convert.ToInt32(jewCode),
+                                stoneItemCode,
+                                stoneLotNo,
                                 Col(row, "StoneShape"),
                                 Col(row, "StoneShape"),
                                 "",
@@ -1216,15 +1238,19 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                                 Col(row, "StoneLab"),
                                 "InsertStockStone",
                                 companyid);
+                            detailRows++;
                         }
                     }
                 }
 
                 sql.CommitTransaction();
                 int totalStocks = stockInserted + stockUpdated;
+                string detailSummary = detailRows > 0
+                    ? $" with {detailRows} diamond/stone {(detailRows == 1 ? "detail" : "details")}"
+                    : "";
                 return new ImportGradingResult(
                     true,
-                    $"Jewellery Stock Upload Successful.\n{totalStocks} {(totalStocks == 1 ? "stock item" : "stock items")} imported ({stockInserted} inserted, {stockUpdated} updated) with {detailRows} diamond/stone {(detailRows == 1 ? "detail" : "details")}.");
+                    $"Jewellery Stock Upload Successful.\n{totalStocks} {(totalStocks == 1 ? "stock item" : "stock items")} imported ({stockInserted} inserted, {stockUpdated} updated){detailSummary}.");
             }
             catch (Exception ex)
             {
