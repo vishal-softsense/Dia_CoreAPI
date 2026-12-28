@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Security.Claims;
 using System.Threading.Tasks;
 using Dia_CoreAPI.DTOs.Solitaires.Solitaires_Transaction;
@@ -265,6 +265,22 @@ namespace Dia_CoreAPI.Controllers.Solitaires.Solitaires_Transaction
                 }
 
                 return Ok(new { success = true, Data = results });
+            }
+            catch (Exception ex)
+            {
+                return Ok(new { success = false, Data = ex.Message });
+            }
+        }
+
+        [HttpPost("check-duplicate-certificates")]
+        public async Task<IActionResult> CheckDuplicateCertificates([FromBody] SolitaireDuplicateCertCheckRequest? request)
+        {
+            try
+            {
+                var certs = request?.CertificateNos ?? new System.Collections.Generic.List<string>();
+                int excludeInvCode = request?.ExcludeInvCode ?? 0;
+                var matches = await _service.CheckDuplicateCertificatesAsync(certs, excludeInvCode, CompanyId);
+                return Ok(new { success = true, Data = matches });
             }
             catch (Exception ex)
             {

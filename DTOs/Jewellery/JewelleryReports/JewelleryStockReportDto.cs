@@ -101,6 +101,11 @@ namespace Dia_CoreAPI.DTOs.Jewellery.JewelleryReports
         public float TotalDiamondAmount { get; set; }
         public float TotalStoneAmount { get; set; }
         public float TotalMakingCharges { get; set; }
+        public float MakingCharges
+        {
+            get => TotalMakingCharges;
+            set => TotalMakingCharges = value;
+        }
         public float TotalSettingCharges { get; set; }
         public float TotalHandlingCharges { get; set; }
         public float TotalCertificateCharges { get; set; }
