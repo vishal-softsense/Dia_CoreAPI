@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Dia_CoreAPI.DTOs.Solitaires.Solitaires_Transaction;
 using Dia_CoreAPI.Repositories.Interfaces.Solitaires.Solitaires_Transaction;
@@ -53,5 +53,8 @@ namespace Dia_CoreAPI.Services.Classes.Solitaires.Solitaires_Transaction
 
         public Task<float> GetRapRateAsync(string shape, string color, string clarity, double carat, string companyId)
             => _repository.GetRapRateAsync(shape, color, clarity, carat, companyId);
+
+        public Task<List<SolitaireDuplicateCertMatchDto>> CheckDuplicateCertificatesAsync(List<string> certificateNos, int excludeInvCode, string companyId)
+            => _repository.CheckDuplicateCertificatesAsync(certificateNos, excludeInvCode, companyId);
     }
 }

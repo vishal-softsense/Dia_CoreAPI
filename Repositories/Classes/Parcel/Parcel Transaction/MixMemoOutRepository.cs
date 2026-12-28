@@ -642,7 +642,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                                          AND r.TrnType IN ('MixMemoRtnP', 'MemoRtnP', 'JMemoRtn', 'MemoRtn')), 0) AS LiveReturnCarats
                         FROM TabSalePur sp
                         JOIN TabSalePurTran t ON sp.Code = t.InvCode
-                        WHERE sp.TrnType = '{TrnType}'
+                        WHERE sp.TrnType IN ('{TrnType}', 'PMemoOut', 'JMemoOut')
                           AND ISNULL(sp.DeleteFlag, 0) <> 1
                           AND ISNULL(t.DeleteFlag, 0) <> 1
                           AND {invFilter}

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -93,7 +93,8 @@ namespace Dia_CoreAPI.Services.Classes.Parcel.Parcel_Reports
                     .Split(',', StringSplitOptions.RemoveEmptyEntries)
                     .Select(x => $"''{x.Trim()}''");
 
-                sb.Append($" AND Item IN ({string.Join(",", lots)})");
+                var joinedLots = string.Join(",", lots);
+                sb.Append($" AND (Item IN ({joinedLots}) OR Stock_ID IN ({joinedLots}))");
             }
 
             // Multi Select Filters

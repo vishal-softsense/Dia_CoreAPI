@@ -1314,10 +1314,10 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
             {
                 double totalPurchased = 0;
                 using (var sumCmd = new SqlCommand(
-                    @"SELECT ISNULL(SUM(Carats), 0)
+                    @"SELECT ISNULL(SUM(CASE WHEN StockType = 'Jewellery' AND ISNULL(Carats, 0) = 0 THEN ISNULL(Pcs, 0) ELSE ISNULL(Carats, 0) END), 0)
                       FROM dbo.TabSalePurTran
                       WHERE MemoTranCode = @MemoTransCode
-                        AND TrnType = 'CPUR'
+                        AND TrnType IN ('CPUR', 'PPUR', 'PJEW', 'JEWPUR')
                         AND ISNULL(DeleteFlag, 0) <> 1",
                     conn, trans))
                 {

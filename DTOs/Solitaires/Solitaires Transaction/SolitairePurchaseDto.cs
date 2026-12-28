@@ -414,4 +414,21 @@ namespace Dia_CoreAPI.DTOs.Solitaires.Solitaires_Transaction
         public string? ShipVia { get; set; }
         public List<SolitairePurchaseStatusItemDto> Items { get; set; } = new();
     }
+
+    public class SolitaireDuplicateCertCheckRequest
+    {
+        public List<string> CertificateNos { get; set; } = new();
+        public int ExcludeInvCode { get; set; } = 0;
+    }
+
+    public class SolitaireDuplicateCertMatchDto
+    {
+        public string CertificateNo { get; set; } = string.Empty;
+        public string LotNo { get; set; } = string.Empty;
+        public string InvNo { get; set; } = string.Empty;
+        public int InvCode { get; set; }
+        public string TrnDate { get; set; } = string.Empty;
+        public string PartyName { get; set; } = string.Empty;
+        public int PurchaseCount { get; set; }
+    }
 }

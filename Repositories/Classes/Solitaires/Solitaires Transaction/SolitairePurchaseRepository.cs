@@ -1961,6 +1961,103 @@ namespace Dia_CoreAPI.Repositories.Classes.Solitaires.Solitaires_Transaction
             }
         }
 
+        public async Task<List<SolitaireDuplicateCertMatchDto>> CheckDuplicateCertificatesAsync(
+            List<string> certificateNos,
+            int excludeInvCode,
+            string companyId)
+        {
+            var distinctLower = (certificateNos ?? new List<string>())
+                .Select(c => (c ?? string.Empty).Trim())
+                .Where(c => !string.IsNullOrEmpty(c))
+                .Select(c => c.ToLowerInvariant())
+                .Distinct()
+                .ToList();
+
+            if (distinctLower.Count == 0)
+                return new List<SolitaireDuplicateCertMatchDto>();
+
+            var matchByCert = new Dictionary<string, SolitaireDuplicateCertMatchDto>(StringComparer.OrdinalIgnoreCase);
+            string connStr = await _sqlDataAccess.GetClientConnectionString(companyId);
+
+            using (var conn = new SqlConnection(connStr))
+            {
+                await conn.OpenAsync();
+                const int batchSize = 500;
+
+                for (int offset = 0; offset < distinctLower.Count; offset += batchSize)
+                {
+                    var batch = distinctLower.Skip(offset).Take(batchSize).ToList();
+                    var paramNames = new List<string>(batch.Count);
+
+                    using (var cmd = new SqlCommand())
+                    {
+                        cmd.Connection = conn;
+                        cmd.Parameters.Add(new SqlParameter("@ExcludeInvCode", excludeInvCode));
+
+                        for (int i = 0; i < batch.Count; i++)
+                        {
+                            string pName = $"@c{i}";
+                            paramNames.Add(pName);
+                            cmd.Parameters.Add(new SqlParameter(pName, batch[i]));
+                        }
+
+                        cmd.CommandText = $@"
+                            SELECT
+                                LTRIM(RTRIM(i.CertificateNo)) AS CertificateNo,
+                                LTRIM(RTRIM(ISNULL(i.LotNo, ''))) AS LotNo,
+                                LTRIM(RTRIM(ISNULL(sp.InvNo, ''))) AS InvNo,
+                                sp.Code AS InvCode,
+                                CONVERT(VARCHAR(10), sp.TrnDate, 105) AS TrnDate,
+                                ISNULL(acc.AccGrpName, '') AS PartyName
+                            FROM TabSalePur sp
+                            INNER JOIN TabSalePurTran t
+                                ON t.InvCode = sp.Code
+                               AND ISNULL(t.DeleteFlag, 0) = 0
+                            INNER JOIN TabItemMaster i
+                                ON i.ItemCode = t.ItemCode
+                            LEFT JOIN TabAccGrpMaster acc
+                                ON acc.AccGrpCode = sp.PartyCode
+                               AND ISNULL(acc.DeleteFlag, 0) = 0
+                            WHERE ISNULL(sp.DeleteFlag, 0) = 0
+                              AND sp.TrnType = 'PUR'
+                              AND (@ExcludeInvCode <= 0 OR sp.Code <> @ExcludeInvCode)
+                              AND NULLIF(LTRIM(RTRIM(ISNULL(i.CertificateNo, ''))), '') IS NOT NULL
+                              AND LOWER(LTRIM(RTRIM(i.CertificateNo))) IN ({string.Join(", ", paramNames)})
+                            ORDER BY sp.TrnDate DESC, sp.Code DESC";
+
+                        using (var reader = await cmd.ExecuteReaderAsync())
+                        {
+                            while (await reader.ReadAsync())
+                            {
+                                string cert = reader.IsDBNull(0) ? string.Empty : reader.GetString(0).Trim();
+                                if (string.IsNullOrEmpty(cert)) continue;
+
+                                if (matchByCert.TryGetValue(cert, out var existing))
+                                {
+                                    existing.PurchaseCount++;
+                                }
+                                else
+                                {
+                                    matchByCert[cert] = new SolitaireDuplicateCertMatchDto
+                                    {
+                                        CertificateNo = cert,
+                                        LotNo = reader.IsDBNull(1) ? string.Empty : reader.GetString(1).Trim(),
+                                        InvNo = reader.IsDBNull(2) ? string.Empty : reader.GetString(2).Trim(),
+                                        InvCode = reader.IsDBNull(3) ? 0 : Convert.ToInt32(reader.GetValue(3)),
+                                        TrnDate = reader.IsDBNull(4) ? string.Empty : reader.GetString(4).Trim(),
+                                        PartyName = reader.IsDBNull(5) ? string.Empty : reader.GetString(5).Trim(),
+                                        PurchaseCount = 1
+                                    };
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            return matchByCert.Values.ToList();
+        }
+
         #endregion
 
         #region Raw row DTOs
