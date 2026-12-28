@@ -54,6 +54,7 @@ namespace Dia_CoreAPI.Controllers.StockAccount
             {
                 var companyId = GetCompanyId();
                 var data = await _service.ItemMasterDropDownAsync(companyId);
+                var locationData = await _service.FillCityStateCountryItemMasterDropDownAsync(companyId);
 
                 var shape = data.Where(x => x.Type.Equals("Shape", StringComparison.OrdinalIgnoreCase)).ToList();
                 var color = data.Where(x => x.Type.Equals("Color", StringComparison.OrdinalIgnoreCase)).ToList();
@@ -79,6 +80,9 @@ namespace Dia_CoreAPI.Controllers.StockAccount
                 var shade = data.Where(x => x.Type.Equals("Shade", StringComparison.OrdinalIgnoreCase)).ToList();
                 var rough = data.Where(x => x.Type.Equals("Rough", StringComparison.OrdinalIgnoreCase)).ToList();
                 var mines = data.Where(x => x.Type.Equals("Mines", StringComparison.OrdinalIgnoreCase)).ToList();
+                var city = locationData.Where(x => string.Equals(x.Type, "City", StringComparison.OrdinalIgnoreCase)).ToList();
+                var state = locationData.Where(x => string.Equals(x.Type, "State", StringComparison.OrdinalIgnoreCase)).ToList();
+                var country = locationData.Where(x => string.Equals(x.Type, "Country", StringComparison.OrdinalIgnoreCase)).ToList();
 
                 return Ok(new
                 {
@@ -107,7 +111,10 @@ namespace Dia_CoreAPI.Controllers.StockAccount
                         Natts = natts,
                         Shade = shade,
                         Rough = rough,
-                        Mines = mines
+                        Mines = mines,
+                        City = city,
+                        State = state,
+                        Country = country
                     }
                 });
             }
@@ -128,7 +135,9 @@ namespace Dia_CoreAPI.Controllers.StockAccount
 
                 var categoryList = data.Where(x => x.Type.Equals("Category", StringComparison.OrdinalIgnoreCase)).ToList();
                 var productTypeList = data.Where(x => x.Type.Equals("ProductType", StringComparison.OrdinalIgnoreCase)).ToList();
-                var city = data1.Where(x => x.Type.Equals("City", StringComparison.OrdinalIgnoreCase)).ToList();
+                var city = data1.Where(x => string.Equals(x.Type, "City", StringComparison.OrdinalIgnoreCase)).ToList();
+                var state = data1.Where(x => string.Equals(x.Type, "State", StringComparison.OrdinalIgnoreCase)).ToList();
+                var country = data1.Where(x => string.Equals(x.Type, "Country", StringComparison.OrdinalIgnoreCase)).ToList();
 
                 return Ok(new
                 {
@@ -138,6 +147,8 @@ namespace Dia_CoreAPI.Controllers.StockAccount
                         CategoryList = categoryList,
                         ProductTypeList = productTypeList,
                         City = city,
+                        State = state,
+                        Country = country,
                         // And all other normal dropdowns...
                     }
                 });

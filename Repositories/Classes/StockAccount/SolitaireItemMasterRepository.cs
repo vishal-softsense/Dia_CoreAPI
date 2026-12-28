@@ -222,8 +222,9 @@ namespace Dia_CoreAPI.Repositories.Classes.StockAccount
             param.Add("@MfgPacketID", model.MfgPacketID ?? "");
             param.Add("@RoughId", model.RoughID ?? "");
             param.Add("@MinesId", model.MinesID ?? "");
-         
-           
+            param.Add("@Country", model.Country ?? "");
+            param.Add("@City", model.City ?? "");
+            param.Add("@State", model.State ?? "");
 
             param.Add("@CompanyID", int.Parse(companyId));
             param.Add("@ActionType", actionType);
