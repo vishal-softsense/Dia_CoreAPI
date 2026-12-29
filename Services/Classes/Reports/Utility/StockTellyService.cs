@@ -66,44 +66,67 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
             return rows.Select(MapReportRow).ToList();
         }
 
-        public async Task<(bool Success, object? Data)> ImportStockTellyAsync(
+        public async Task<(bool Success, object? Data, List<StockTellySkippedLotDto> SkippedLots)> ImportStockTellyAsync(
             IFormFile? file,
             string? filters,
             string? lotNoFilter,
             string userTypeId,
             string companyId)
         {
+            var skippedLots = new List<StockTellySkippedLotDto>();
+
             int permission = await CheckUserPermissionAsync(userTypeId, FormName, "insert", companyId);
             if (permission != 1)
-                return (false, "You are not authorized to perform this task.");
+                return (false, "You are not authorized to perform this task.", skippedLots);
 
             if (file == null || file.Length == 0)
-                return (false, "Please select an Excel file to import.");
+                return (false, "Please select an Excel file to import.", skippedLots);
 
             var extension = Path.GetExtension(file.FileName).ToLowerInvariant();
             if (!ValidExtensions.Contains(extension))
-                return (false, "Invalid file type. Please upload .xls or .xlsx file.");
+                return (false, "Invalid file type. Please upload .xls or .xlsx file.", skippedLots);
 
             var readResult = ReadExcel(file);
             if (!readResult.Success || readResult.Table == null)
-                return (false, readResult.ErrorMessage ?? "Failed to read Excel file.");
+                return (false, readResult.ErrorMessage ?? "Failed to read Excel file.", skippedLots);
 
             var lotTerms = ParseLotTerms(lotNoFilter);
-            var importRows = new List<StockTellyListDto>();
+            var importEntries = new List<(int RowNo, string RawLotNo, StockTellyListDto Dto)>();
+            var indexByNormLot = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var lotCodeCache = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+            async Task<int> LookupItemCodeAsync(string candidateLot)
+            {
+                if (lotCodeCache.TryGetValue(candidateLot, out int cached))
+                    return cached;
+
+                string codeStr = await _repository.GetLotNoAsync(
+                    " AND LotNo = '" + candidateLot.Replace("'", "''") + "'",
+                    companyId) ?? "0";
+                int.TryParse(codeStr, out int parsed);
+                lotCodeCache[candidateLot] = parsed;
+                return parsed;
+            }
+
+            static bool IsAllZero(StockTellyListDto dto) =>
+                dto.carats == 0 && dto.OnHand == 0 && dto.Pcs == 0 && dto.MemoOut == 0;
+
             var dt = readResult.Table;
             var colMap = ResolveImportColumns(dt);
 
             for (int i = 0; i < dt.Rows.Count; i++)
             {
-                string lotNo = colMap.LotNo >= 0 ? (dt.Rows[i][colMap.LotNo]?.ToString() ?? string.Empty).Trim() : string.Empty;
-                if (string.IsNullOrWhiteSpace(lotNo))
+                int excelRowNo = i + 2; // Row 1 is header
+                string rawLotNo = colMap.LotNo >= 0 ? (dt.Rows[i][colMap.LotNo]?.ToString() ?? string.Empty) : string.Empty;
+                string trimmedLotNo = rawLotNo.Trim();
+                if (string.IsNullOrWhiteSpace(trimmedLotNo))
                     break;
 
-                if (!MatchesLotFilter(lotNo, filters, lotTerms))
-                    continue;
+                string normalizedLotNo = Regex.Replace(trimmedLotNo.Replace('\u00A0', ' '), @"\s+", " ").Trim();
+                bool hasInternalExtraSpace = !string.Equals(trimmedLotNo, normalizedLotNo, StringComparison.Ordinal);
 
-                string itemCode = await _repository.GetLotNoAsync(" AND LotNo = '" + lotNo.Replace("'", "''") + "'", companyId) ?? "0";
-                int.TryParse(itemCode, out int parsedItemCode);
+                if (!MatchesLotFilter(normalizedLotNo, filters, lotTerms))
+                    continue;
 
                 double pcs = ParseExcelNumber(dt.Rows[i], colMap.Pcs);
                 double carats = ParseExcelNumber(dt.Rows[i], colMap.Carats);
@@ -114,20 +137,89 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                 if (amount == 0 && onHand > 0 && rate > 0)
                     amount = Math.Round(onHand * rate, 2);
 
-                importRows.Add(new StockTellyListDto
+                int parsedItemCode = await LookupItemCodeAsync(trimmedLotNo);
+                string resolvedLotNo = trimmedLotNo;
+                bool isZeroRow = carats == 0 && onHand == 0 && pcs == 0 && memoOut == 0;
+
+                if (parsedItemCode == 0)
+                {
+                    if (isZeroRow)
+                    {
+                        skippedLots.Add(new StockTellySkippedLotDto
+                        {
+                            RowNo = excelRowNo,
+                            LotNo = trimmedLotNo,
+                            Reason = hasInternalExtraSpace
+                                ? "Extra space in Lot No with 0 carats/OnHand"
+                                : "Lot not found in system with 0 carats/OnHand"
+                        });
+                        continue;
+                    }
+
+                    if (hasInternalExtraSpace)
+                    {
+                        int normItemCode = await LookupItemCodeAsync(normalizedLotNo);
+                        if (normItemCode > 0)
+                        {
+                            parsedItemCode = normItemCode;
+                            resolvedLotNo = normalizedLotNo;
+                        }
+                    }
+                }
+
+                var incomingDto = new StockTellyListDto
                 {
                     ItemCode = parsedItemCode,
-                    LotNo = lotNo,
+                    LotNo = resolvedLotNo,
                     Pcs = (int)pcs,
                     carats = carats,
                     OnHand = onHand,
                     MemoOut = memoOut,
                     Rate = rate,
                     Amount = amount
-                });
+                };
+
+                if (indexByNormLot.TryGetValue(normalizedLotNo, out int existingIdx))
+                {
+                    var existing = importEntries[existingIdx];
+                    bool existingAllZero = IsAllZero(existing.Dto);
+                    bool incomingAllZero = IsAllZero(incomingDto);
+
+                    if (incomingAllZero)
+                    {
+                        skippedLots.Add(new StockTellySkippedLotDto
+                        {
+                            RowNo = excelRowNo,
+                            LotNo = trimmedLotNo,
+                            Reason = "Duplicate lot with 0 carats/OnHand"
+                        });
+                        continue;
+                    }
+
+                    if (existingAllZero)
+                    {
+                        skippedLots.Add(new StockTellySkippedLotDto
+                        {
+                            RowNo = existing.RowNo,
+                            LotNo = existing.RawLotNo,
+                            Reason = "Duplicate lot with 0 carats/OnHand"
+                        });
+                        importEntries[existingIdx] = (excelRowNo, trimmedLotNo, incomingDto);
+                        continue;
+                    }
+
+                    // Both rows have non-zero Carats/OnHand/Pcs/MemoOut (e.g. OnHand = 0 when Carats > 0) — keep both!
+                    importEntries.Add((excelRowNo, trimmedLotNo, incomingDto));
+                    continue;
+                }
+
+                indexByNormLot[normalizedLotNo] = importEntries.Count;
+                importEntries.Add((excelRowNo, trimmedLotNo, incomingDto));
             }
 
-            return (true, importRows);
+            skippedLots = skippedLots.OrderBy(x => x.RowNo).ToList();
+            var importRows = importEntries.Select(x => x.Dto).ToList();
+            return (true, importRows, skippedLots);
         }
 
         public async Task<(bool Success, string Message)> SaveStockTellyAsync(
