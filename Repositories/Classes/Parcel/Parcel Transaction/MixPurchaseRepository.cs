@@ -771,19 +771,20 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
 
         public async Task<MixPurchasePrintViewDto?> GetPrintViewAsync(string invNo, string companyId)
         {
-            // Prefer Code lookup (MVC Mix_Pur/MixPurPrintInv?ID=code); also allow InvNo
+            // Prefer Code lookup (MVC Mix_Pur/MixPurPrintInv?ID=code); also allow InvNo across CPUR/PPUR/PJEW
+            const string purTrnTypes = "''CPUR'',''PPUR'',''PJEW'',''JEWPUR''";
             string where;
             if (int.TryParse(invNo, out var codeId))
-                where = $"tsp.TrnType = ''CPUR'' AND tsp.Code = {codeId}";
+                where = $"tsp.TrnType IN ({purTrnTypes}) AND tsp.Code = {codeId}";
             else
-                where = $"tsp.TrnType = ''CPUR'' AND tsp.InvNo = ''{invNo}''";
+                where = $"tsp.TrnType IN ({purTrnTypes}) AND tsp.InvNo = ''{invNo}''";
 
             string sql = $"EXEC GetMixSalepurRecordWithDetailsForINV @Where = '{where}'";
 
             var rows = (await _sqlDataAccess.SelectDataAdoDynamic(sql, companyId)).ToList();
             if (rows.Count == 0 && int.TryParse(invNo, out _))
             {
-                where = $"tsp.TrnType = ''CPUR'' AND tsp.InvNo = ''{invNo}''";
+                where = $"tsp.TrnType IN ({purTrnTypes}) AND tsp.InvNo = ''{invNo}''";
                 sql = $"EXEC GetMixSalepurRecordWithDetailsForINV @Where = '{where}'";
                 rows = (await _sqlDataAccess.SelectDataAdoDynamic(sql, companyId)).ToList();
             }
