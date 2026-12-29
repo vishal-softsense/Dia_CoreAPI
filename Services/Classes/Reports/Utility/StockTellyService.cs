@@ -143,20 +143,7 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
 
                 if (parsedItemCode == 0)
                 {
-                    if (isZeroRow)
-                    {
-                        skippedLots.Add(new StockTellySkippedLotDto
-                        {
-                            RowNo = excelRowNo,
-                            LotNo = trimmedLotNo,
-                            Reason = hasInternalExtraSpace
-                                ? "Extra space in Lot No with 0 carats/OnHand"
-                                : "Lot not found in system with 0 carats/OnHand"
-                        });
-                        continue;
-                    }
-
-                    if (hasInternalExtraSpace)
+                    if (!isZeroRow && hasInternalExtraSpace)
                     {
                         int normItemCode = await LookupItemCodeAsync(normalizedLotNo);
                         if (normItemCode > 0)
@@ -164,6 +151,21 @@ namespace Dia_CoreAPI.Services.Classes.Reports.Utility
                             parsedItemCode = normItemCode;
                             resolvedLotNo = normalizedLotNo;
                         }
+                    }
+
+                    if (parsedItemCode == 0)
+                    {
+                        skippedLots.Add(new StockTellySkippedLotDto
+                        {
+                            RowNo = excelRowNo,
+                            LotNo = trimmedLotNo,
+                            Reason = isZeroRow
+                                ? (hasInternalExtraSpace
+                                    ? "Extra space in Lot No with 0 carats/OnHand"
+                                    : "Lot not found in system with 0 carats/OnHand")
+                                : "Lot not found in system"
+                        });
+                        continue;
                     }
                 }
 
