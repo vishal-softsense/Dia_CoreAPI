@@ -85,7 +85,7 @@ namespace Dia_CoreAPI.Controllers.Reports.Utility
                 if (!result.Success && string.Equals(result.Data?.ToString(), "You are not authorized to perform this task.", StringComparison.Ordinal))
                     return StatusCode(403, new { success = false, Data = result.Data });
 
-                return new JsonResult(new { success = result.Success, Data = result.Data }, PascalCaseJson);
+                return new JsonResult(new { success = result.Success, Data = result.Data, SkippedLots = result.SkippedLots }, PascalCaseJson);
             }
             catch (Exception ex)
             {
