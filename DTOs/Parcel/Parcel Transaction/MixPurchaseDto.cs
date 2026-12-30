@@ -26,6 +26,9 @@ namespace Dia_CoreAPI.DTOs.Parcel.Parcel_Transaction
         public DateTime DueDate { get; set; }
         public string? per { get; set; }
         public string? PaymentStatus { get; set; }
+        public double InvoicePaidAmount { get; set; }
+        public double ReturnedAmount { get; set; }
+        public double ReturnedCarats { get; set; }
     }
 
     public class MixPurchasePageDataDto

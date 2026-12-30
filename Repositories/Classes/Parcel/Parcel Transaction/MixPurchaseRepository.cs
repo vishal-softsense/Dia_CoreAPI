@@ -73,6 +73,25 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                     row.Inv = StripHtmlToText(row.Inv);
             }
 
+            await InvoiceReturnSummaryHelper.PopulateReturnedAmountsAsync(
+                _sqlDataAccess,
+                companyId,
+                result,
+                r => r.code,
+                r => r.Status,
+                (r, amt, cts) => { r.ReturnedAmount = amt; r.ReturnedCarats = cts; },
+                new[] { "CPUR", "CPur", "PPUR", "PPur", "PJEW", "JEWPUR" },
+                new[] { "CPurrtn", "CPurRtn", "PPurRtn", "PPurrtn", "PJEWRtn", "JewPurRtn" });
+
+            InvoiceReturnSummaryHelper.NormalizeSmallBalancePaidStatus(
+                result,
+                r => r.Status,
+                r => r.MasterCurrencyAmount,
+                r => r.StockCurrencyAmount,
+                r => r.InvoicePaidAmount,
+                r => r.ReturnedAmount,
+                (r, st, paySt, per) => { r.Status = st; r.PaymentStatus = paySt; r.per = per; });
+
             return result;
         }
 
