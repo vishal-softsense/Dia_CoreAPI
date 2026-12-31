@@ -7,6 +7,7 @@ using Dia_CoreAPI.DataAccess;
 using Dia_CoreAPI.DTOs.Solitaires.Solitaires_Reports;
 using Dia_CoreAPI.DTOs.StockAccount;
 using Dia_CoreAPI.Repositories.Interfaces.Solitaires.Solitaires_Reports;
+using Dia_CoreAPI.Utilities;
 
 namespace Dia_CoreAPI.Repositories.Classes.Solitaires.Solitaires_Reports
 {
@@ -34,7 +35,29 @@ namespace Dia_CoreAPI.Repositories.Classes.Solitaires.Solitaires_Reports
             var where = BuildMemoWhere(filter);
             var sql = $"EXEC [GetMemoReportData] @Where = '{where}',@Type = ''";
             var rows = await _db.SelectDataAdoDynamic(sql, companyId);
-            return rows.Select(MapReportRow).ToList();
+            var list = rows.Select(MapReportRow).ToList();
+
+            await SolitaireItemDimensionsHelper.EnrichByLotNoAsync(
+                _db,
+                companyId,
+                list,
+                r => r.Lotno,
+                (r, d) =>
+                {
+                    if (string.IsNullOrWhiteSpace(r.MfgSeriesID) || r.MfgSeriesID == "0")
+                        r.MfgSeriesID = d.MfgSeriesID;
+                    if (string.IsNullOrWhiteSpace(r.MfgPacketID) || r.MfgPacketID == "0")
+                        r.MfgPacketID = d.MfgPacketID;
+                    if (r.L <= 0) r.L = d.L;
+                    if (r.W <= 0) r.W = d.W;
+                    if (r.D <= 0) r.D = d.D;
+                    if (string.IsNullOrWhiteSpace(r.Diam)) r.Diam = d.Diam;
+                    if (r.TotDepth <= 0) r.TotDepth = d.TotDepth;
+                    if (r.TablePer <= 0) r.TablePer = d.TablePer;
+                    if (string.IsNullOrWhiteSpace(r.LABComments)) r.LABComments = d.LABComments;
+                });
+
+            return list;
         }
 
         private static string BuildMemoWhere(SolitaireMemoOutReportFilterDto filter)
