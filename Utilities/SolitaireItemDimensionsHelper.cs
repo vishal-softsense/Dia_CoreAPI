@@ -63,6 +63,7 @@ namespace Dia_CoreAPI.Utilities
                 var colRows = await db.SelectDataAdoDynamic(colSql, companyId);
                 existingCols = new HashSet<string>(
                     colRows
+                        .Cast<object>()
                         .Select(r => ReadString(r, "COLUMN_NAME") ?? string.Empty)
                         .Where(c => !string.IsNullOrEmpty(c)),
                     StringComparer.OrdinalIgnoreCase);
@@ -95,7 +96,7 @@ namespace Dia_CoreAPI.Utilities
                 try
                 {
                     var dbRows = await db.SelectDataAdoDynamic(sql, companyId);
-                    foreach (var dbRow in dbRows)
+                    foreach (object dbRow in dbRows)
                     {
                         var lot = (ReadString(dbRow, "LotNo") ?? string.Empty).Trim();
                         if (string.IsNullOrEmpty(lot) || detailsByLot.ContainsKey(lot))
@@ -155,7 +156,7 @@ namespace Dia_CoreAPI.Utilities
             return trimmed == "0" ? null : trimmed;
         }
 
-        private static object? GetRaw(dynamic row, string key)
+        private static object? GetRaw(object? row, string key)
         {
             if (row is IDictionary<string, object> dict)
             {
@@ -169,12 +170,12 @@ namespace Dia_CoreAPI.Utilities
             return null;
         }
 
-        private static string? ReadString(dynamic row, string key)
+        private static string? ReadString(object? row, string key)
         {
             return GetRaw(row, key)?.ToString();
         }
 
-        private static double ReadDouble(dynamic row, string key)
+        private static double ReadDouble(object? row, string key)
         {
             var val = GetRaw(row, key);
             if (val == null) return 0;
