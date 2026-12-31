@@ -101,5 +101,12 @@ namespace Dia_CoreAPI.DTOs.Solitaires.Solitaires_Reports
         public string? ColorId { get; set; }
         public string? SizeId { get; set; }
         public string? ClarityId { get; set; }
+        public double L { get; set; }
+        public double W { get; set; }
+        public double D { get; set; }
+        public string? Diam { get; set; }
+        public double TotDepth { get; set; }
+        public double TablePer { get; set; }
+        public string? LABComments { get; set; }
     }
 }
