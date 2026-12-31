@@ -723,10 +723,35 @@ namespace Dia_CoreAPI.Repositories.Classes.Solitaires.Solitaires_Reports
             if (string.IsNullOrWhiteSpace(particulars) && trnType == "OpStk")
                 particulars = "OpStk";
 
+            long GetLong(params string[] keys)
+            {
+                foreach (var key in keys)
+                {
+                    foreach (var pair in dict)
+                    {
+                        if (!string.Equals(pair.Key, key, StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        if (pair.Value == null || pair.Value == DBNull.Value)
+                            continue;
+                        if (long.TryParse(Convert.ToString(pair.Value, CultureInfo.InvariantCulture), out long n))
+                            return n;
+                    }
+                }
+                return 0;
+            }
+
+            var invNoRaw = GetString("Invno", "InvNo", "DocNo");
+            if (trnType == "OpStk" || invNoRaw == "-")
+                invNoRaw = "";
+
             return new SolitaireStockSearchHistoryRowDto
             {
+                trncode = GetLong("trncode", "TrnCode"),
+                invcode = GetLong("invcode", "InvCode"),
+                Itemcode = (int)GetLong("Itemcode", "ItemCode"),
                 TrnDate = GetString("TrnDate"),
                 TrnType = trnType,
+                InvNo = invNoRaw,
                 Particulars = particulars,
                 StockIn = GetDecimal("StockIn"),
                 StockInPrice = GetDecimal("StockInPrice"),

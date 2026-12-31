@@ -42,6 +42,8 @@ namespace Dia_CoreAPI.DTOs.Solitaires.Solitaires_Reports
 
         public string? Trntype { get; set; }
         public string? Invcode { get; set; }
+        public object? DocNo { get; set; }
+        public long? Itemcode { get; set; }
     }
 
     public class SolitaireStockHistoryReportResponseDTO
@@ -65,5 +67,7 @@ namespace Dia_CoreAPI.DTOs.Solitaires.Solitaires_Reports
         public decimal? BalAmount { get; set; }
 
         public string? invcode { get; set; }
+        public string? InvNo { get; set; }
+        public long? ItemCode { get; set; }
     }
 }

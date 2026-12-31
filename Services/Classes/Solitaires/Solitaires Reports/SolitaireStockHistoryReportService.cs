@@ -1,4 +1,6 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using Dia_CoreAPI.DTOs.Solitaires.Solitaires_Reports;
@@ -41,7 +43,13 @@ namespace Dia_CoreAPI.Services.Classes.Solitaires.Solitaires_Reports
                 BalRate = row.BalRate,
                 BalAmount = row.BalAmount,
 
-                invcode = row.Invcode
+                invcode = row.Invcode,
+                InvNo = string.Equals(row.Trntype, "OpStk", StringComparison.OrdinalIgnoreCase)
+                    ? string.Empty
+                    : (Convert.ToString(row.DocNo, CultureInfo.InvariantCulture)?.Trim() is { Length: > 0 } doc && doc != "-"
+                        ? doc
+                        : string.Empty),
+                ItemCode = row.Itemcode
             }).ToList();
         }
     }
