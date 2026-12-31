@@ -151,6 +151,10 @@ namespace Dia_CoreAPI.DTOs.Solitaires.Solitaires_Transaction
         /// <summary>Closing-stock on-hand / purchase carats (ViewItemClosingStockDateWise).</summary>
         public float OnHandCarats3Dec { get; set; }
         public float BalanceCarats3Dec { get; set; }
+        public bool HasClosingStock { get; set; }
+        public float PartyHoldCarats { get; set; }
+        public string? PartyHoldParties { get; set; }
+        public string? PartyHoldInvNos { get; set; }
         public int Pcs { get; set; }
         public float MRP { get; set; }
         public float Back { get; set; }
