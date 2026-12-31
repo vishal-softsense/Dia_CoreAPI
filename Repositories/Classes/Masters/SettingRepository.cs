@@ -8,16 +8,19 @@ using Dia_CoreAPI.Models;
 using Dia_CoreAPI.Models.Masters;
 using Dia_CoreAPI.Repositories.Interfaces.Masters;
 using Dia_CoreAPI.Utilities;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace Dia_CoreAPI.Repositories.Classes.Masters
 {
     public class SettingRepository : ISettingRepository
     {
         private readonly ISqlDataAccess _sqlDataAccess;
+        private readonly IMemoryCache? _cache;
 
-        public SettingRepository(ISqlDataAccess sqlDataAccess)
+        public SettingRepository(ISqlDataAccess sqlDataAccess, IMemoryCache? cache = null)
         {
             _sqlDataAccess = sqlDataAccess;
+            _cache = cache;
         }
 
         public async Task<IEnumerable<CompanySettingMaster>> GetSettingListAsync(string filter, string companyId)
@@ -26,6 +29,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Masters
                 filter.IndexOf("DEFAULT STOCK SETTING", StringComparison.OrdinalIgnoreCase) >= 0)
             {
                 await CaratFormatHelper.EnsureSeparateCaratSettingsAsync(_sqlDataAccess, companyId);
+                await ItemNameFormatHelper.EnsureItemNameSettingAsync(_sqlDataAccess, companyId);
             }
 
             string cleanFilter = (filter ?? "").Replace("''", "'");
@@ -45,11 +49,15 @@ namespace Dia_CoreAPI.Repositories.Classes.Masters
             {
                 { "@ID", model.Id },
                 { "@Name", model.Name },
-                { "@Value", model.Value },
+                { "@Value", model.Value ?? string.Empty },
                 { "@ActionType", actionType }
             };
 
             int result = await _sqlDataAccess.ExecuteSP("SP_CompanySettingMaster", parameters, companyId);
+            if (result > 0 && string.Equals(model.Name?.Trim(), ItemNameFormatHelper.SettingName, StringComparison.OrdinalIgnoreCase))
+            {
+                ItemNameFormatHelper.InvalidateCache(_cache, companyId);
+            }
             return result > 0;
         }
 
