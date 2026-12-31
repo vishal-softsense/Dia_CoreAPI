@@ -62,6 +62,25 @@ namespace Dia_CoreAPI.Repositories.Classes.Solitaires.Solitaires_Transaction
                     row.Inv = StripHtmlToText(row.Inv);
             }
 
+            await InvoiceReturnSummaryHelper.PopulateReturnedAmountsAsync(
+                _sqlDataAccess,
+                companyId,
+                result,
+                r => r.code,
+                r => r.Status,
+                (r, amt, cts) => { r.ReturnedAmount = amt; r.ReturnedCarats = cts; },
+                new[] { "SALE" },
+                new[] { "SaleRtn" });
+
+            InvoiceReturnSummaryHelper.NormalizeSmallBalancePaidStatus(
+                result,
+                r => r.Status,
+                r => r.MasterCurrencyAmount,
+                r => r.StockCurrencyAmount,
+                r => r.InvoicePaidAmount,
+                r => r.ReturnedAmount,
+                (r, st, paySt, per) => { r.Status = st; r.PaymentStatus = paySt; r.per = per; });
+
             return result;
         }
 

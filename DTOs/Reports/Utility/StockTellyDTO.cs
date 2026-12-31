@@ -52,6 +52,13 @@ namespace Dia_CoreAPI.DTOs.Reports.Utility
         public string? LotNo { get; set; }
     }
 
+    public class StockTellySkippedLotDto
+    {
+        public int RowNo { get; set; }
+        public string LotNo { get; set; } = string.Empty;
+        public string Reason { get; set; } = string.Empty;
+    }
+
     public class StocktellyEntryDto
     {
         public int ItemCode { get; set; }

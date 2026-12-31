@@ -10,7 +10,7 @@ namespace Dia_CoreAPI.Services.Interfaces.Reports.Utility
         Task<int> CheckUserPermissionAsync(string userTypeId, string formName, string actionType, string companyId);
         Task<StockTellyPageDto> LoadPageDataAsync(string companyId);
         Task<List<StockTellyListDto>> GetStockTellyReportAsync(StockTellyFilterDto filter, string companyId);
-        Task<(bool Success, object? Data)> ImportStockTellyAsync(
+        Task<(bool Success, object? Data, List<StockTellySkippedLotDto> SkippedLots)> ImportStockTellyAsync(
             IFormFile? file,
             string? filters,
             string? lotNo,
