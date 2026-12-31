@@ -107,6 +107,7 @@ namespace Dia_CoreAPI.Repositories.Classes
                 user.CaratFormatNew = defaultFmt;
                 user.SolitaireCaratFormat = solitaireFmt;
                 user.ParcelCaratFormat = parcelFmt;
+                user.ItemNameFormat = await ItemNameFormatHelper.GetLoginItemNameFormatAsync(clientConnection);
                 int? remainingDays = await GetSubscriptionRemainingDaysAsync(clientConnection, companyValidity);
                 return (user, companyValidity, remainingDays, string.Empty);
             }

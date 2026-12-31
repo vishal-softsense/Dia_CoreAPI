@@ -14,5 +14,6 @@ namespace Dia_CoreAPI.Models
         public string CaratFormatNew { get; set; } = "0.00";
         public string SolitaireCaratFormat { get; set; } = "0.00";
         public string ParcelCaratFormat { get; set; } = "0.00";
+        public string ItemNameFormat { get; set; } = string.Empty;
     }
 }

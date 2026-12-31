@@ -170,8 +170,14 @@ namespace Dia_CoreAPI.DataAccess
             cmd.CommandTimeout = 180;
             AddParametersToCommand(cmd, parameters);
 
-            using var reader = await cmd.ExecuteReaderAsync();
-            return MapReaderToList<T>(reader);
+            List<T> list;
+            using (var reader = await cmd.ExecuteReaderAsync())
+            {
+                list = MapReaderToList<T>(reader);
+            }
+
+            await Dia_CoreAPI.Utilities.ItemNameFormatHelper.ApplyDynamicItemNameAsync(list, spName, this, _cache, companyId);
+            return list;
         }
 
         public async Task<T?> SelectDataFromSPSingle<T>(string spName, Dictionary<string, object> parameters, string companyId)
@@ -250,8 +256,14 @@ namespace Dia_CoreAPI.DataAccess
             using var cmd = new SqlCommand(sql, connection);
             cmd.CommandType = CommandType.Text;
             cmd.CommandTimeout = 180; // matches MVC SelectData commandTimeout for analysis reports
-            using var reader = await cmd.ExecuteReaderAsync();
-            return MapReaderToList<T>(reader);
+            List<T> list;
+            using (var reader = await cmd.ExecuteReaderAsync())
+            {
+                list = MapReaderToList<T>(reader);
+            }
+
+            await Dia_CoreAPI.Utilities.ItemNameFormatHelper.ApplyDynamicItemNameAsync(list, sql, this, _cache, companyId);
+            return list;
         }
 
         public async Task<T?> SelectRawSqlSingle<T>(string sql, string companyId)
@@ -268,8 +280,14 @@ namespace Dia_CoreAPI.DataAccess
             using var cmd = new SqlCommand(sql, connection);
             cmd.CommandType = CommandType.Text;
             cmd.CommandTimeout = 180;
-            using var reader = await cmd.ExecuteReaderAsync();
-            return MapReaderToList<T>(reader);
+            List<T> list;
+            using (var reader = await cmd.ExecuteReaderAsync())
+            {
+                list = MapReaderToList<T>(reader);
+            }
+
+            await Dia_CoreAPI.Utilities.ItemNameFormatHelper.ApplyDynamicItemNameAsync(list, sql, this, _cache, companyId);
+            return list;
         }
 
         public async Task<IEnumerable<dynamic>> SelectDataAdoDynamic(string sql, string companyId)
@@ -280,28 +298,32 @@ namespace Dia_CoreAPI.DataAccess
             using var cmd = new SqlCommand(sql, connection);
             cmd.CommandType = CommandType.Text;
             cmd.CommandTimeout = 180;
-            using var reader = await cmd.ExecuteReaderAsync();
-            
+
             var list = new List<dynamic>();
-            while (await reader.ReadAsync())
+            using (var reader = await cmd.ExecuteReaderAsync())
             {
-                var row = new ExpandoObject() as IDictionary<string, object>;
-                for (int i = 0; i < reader.FieldCount; i++)
+                while (await reader.ReadAsync())
                 {
-                    // Match MVC DataTable.Load: duplicate SP column names become Date, Date1, Account, Account1, etc.
-                    // Without this, credit-side dual-ledger fields overwrite debit-side fields.
-                    string baseName = reader.GetName(i) ?? $"Column{i}";
-                    string uniqueName = baseName;
-                    int suffix = 1;
-                    while (row.ContainsKey(uniqueName))
+                    var row = new ExpandoObject() as IDictionary<string, object>;
+                    for (int i = 0; i < reader.FieldCount; i++)
                     {
-                        uniqueName = baseName + suffix;
-                        suffix++;
+                        // Match MVC DataTable.Load: duplicate SP column names become Date, Date1, Account, Account1, etc.
+                        // Without this, credit-side dual-ledger fields overwrite debit-side fields.
+                        string baseName = reader.GetName(i) ?? $"Column{i}";
+                        string uniqueName = baseName;
+                        int suffix = 1;
+                        while (row.ContainsKey(uniqueName))
+                        {
+                            uniqueName = baseName + suffix;
+                            suffix++;
+                        }
+                        row[uniqueName] = reader.IsDBNull(i) ? null : reader.GetValue(i);
                     }
-                    row[uniqueName] = reader.IsDBNull(i) ? null : reader.GetValue(i);
+                    list.Add(row);
                 }
-                list.Add(row);
             }
+
+            await Dia_CoreAPI.Utilities.ItemNameFormatHelper.ApplyDynamicItemNameDynamicAsync(list, sql, this, _cache, companyId);
             return list;
         }
     }
