@@ -190,6 +190,16 @@ namespace Dia_CoreAPI.Repositories.Classes.Solitaires.Solitaires_Transaction
 
             NormalizeLotWeights(result);
             await ApplyOnHandWeightsAsync(result, companyId);
+
+            // If GetLotNoDataForAll omitted a lot that is fully on Party Hold, fetch it from closing stock / Party Hold rows
+            // so the sale form can warn the user instead of silently returning nothing.
+            if (result.Count == 0 && !string.IsNullOrWhiteSpace(request.LotNo))
+            {
+                var heldLot = await GetHeldLotFallbackAsync(request.LotNo, sBaseRate, request.CurCode, companyId);
+                if (heldLot != null)
+                    result.Add(heldLot);
+            }
+
             return result;
         }
 
@@ -316,7 +326,9 @@ namespace Dia_CoreAPI.Repositories.Classes.Solitaires.Solitaires_Transaction
 
                 if (lotRow.Weight < 0.05)
                 {
-                    alert += " Lotno On Memo or Sold: " + lotRow.LotNo;
+                    alert += lotRow.PartyHoldCarats > 0
+                        ? " Lotno On Party Hold: " + lotRow.LotNo
+                        : " Lotno On Memo or Sold: " + lotRow.LotNo;
                     continue;
                 }
 
@@ -990,22 +1002,139 @@ namespace Dia_CoreAPI.Repositories.Classes.Solitaires.Solitaires_Transaction
         private sealed class LotOnHandRow
         {
             public string? LotNo { get; set; }
+            public string? ItemName { get; set; }
             public float OnHandCarats3Dec { get; set; }
             public float BalanceCarats3Dec { get; set; }
+            public float PartyHoldCts { get; set; }
+            public float Rate { get; set; }
         }
 
-        private async Task<float> GetLotOnHandCaratsAsync(string lotNo, string companyId)
+        private sealed class PartyHoldDetailRow
         {
-            if (string.IsNullOrWhiteSpace(lotNo)) return 0f;
-            var escaped = lotNo.Replace("'", "''");
+            public string? LotNo { get; set; }
+            public string? InvNo { get; set; }
+            public string? PartyName { get; set; }
+            public string? ItemName { get; set; }
+            public int Pcs { get; set; }
+            public float Rate { get; set; }
+            public float MRP { get; set; }
+            public float Back { get; set; }
+            public float HoldCarats { get; set; }
+        }
+
+        private async Task<LotOnHandRow?> GetLotClosingStockRowAsync(string? lotNo, string companyId)
+        {
+            if (string.IsNullOrWhiteSpace(lotNo)) return null;
+            var escaped = lotNo.Trim().Replace("'", "''");
             var sql =
-                "SELECT TOP 1 LotNo, OnHandCarats3Dec, BalanceCarats3Dec " +
+                "SELECT TOP 1 LotNo, ItemName, ISNULL(OnHandCarats3Dec, 0) AS OnHandCarats3Dec, " +
+                "ISNULL(BalanceCarats3Dec, 0) AS BalanceCarats3Dec, ISNULL(PartyHoldCts, 0) AS PartyHoldCts, " +
+                "ISNULL(Rate, 0) AS Rate " +
                 "FROM ViewItemClosingStockDateWise(GETDATE()) WHERE LotNo = '" + escaped + "'";
-            var row = (await _sqlDataAccess.SelectRawSql<LotOnHandRow>(sql, companyId)).FirstOrDefault();
+            return (await _sqlDataAccess.SelectRawSql<LotOnHandRow>(sql, companyId)).FirstOrDefault();
+        }
+
+        private async Task<List<PartyHoldDetailRow>> GetActivePartyHoldRowsAsync(string? lotNo, string companyId)
+        {
+            if (string.IsNullOrWhiteSpace(lotNo)) return new List<PartyHoldDetailRow>();
+            var escaped = lotNo.Trim().Replace("'", "''");
+            var sql =
+                "SELECT im.LotNo, CAST(sp.InvNo AS NVARCHAR(50)) AS InvNo, " +
+                "ISNULL(ac.AccGrpName, '') AS PartyName, " +
+                "ISNULL(spt.ItemName, '') AS ItemName, " +
+                "ISNULL(spt.Pcs, 0) AS Pcs, " +
+                "ISNULL(spt.Rate, 0) AS Rate, " +
+                "ISNULL(spt.MRP, 0) AS MRP, " +
+                "ISNULL(spt.PMRPDown, 0) AS Back, " +
+                "CAST(ISNULL(spt.Carats, 0) - ISNULL(spt.ReturnCarats, 0) - ISNULL(spt.SpCarats, 0) AS float) AS HoldCarats " +
+                "FROM TabSalePurTran spt " +
+                "INNER JOIN TabSalePur sp ON sp.Code = spt.InvCode " +
+                "INNER JOIN TabItemMaster im ON im.ItemCode = spt.ItemCode " +
+                "LEFT JOIN TabAccGrpMaster ac ON ac.AccGrpCode = sp.PartyCode " +
+                "WHERE sp.TrnType = 'PartyHold' " +
+                "AND ISNULL(sp.DeleteFlag, 0) <> 1 " +
+                "AND ISNULL(spt.DeleteFlag, 0) <> 1 " +
+                "AND (ISNULL(spt.Carats, 0) - ISNULL(spt.ReturnCarats, 0) - ISNULL(spt.SpCarats, 0)) > 0.0005 " +
+                "AND im.LotNo = '" + escaped + "' " +
+                "ORDER BY sp.TrnDate DESC, sp.Code DESC";
+            return (await _sqlDataAccess.SelectRawSql<PartyHoldDetailRow>(sql, companyId)).ToList();
+        }
+
+        private async Task<float> GetLotOnHandCaratsAsync(string? lotNo, string companyId)
+        {
+            var row = await GetLotClosingStockRowAsync(lotNo, companyId);
             if (row == null) return 0f;
             float onHand = RoundCarat(row.OnHandCarats3Dec);
             if (onHand == 0) onHand = RoundCarat(row.BalanceCarats3Dec);
             return onHand;
+        }
+
+        private async Task PopulatePartyHoldMetadataAsync(SolitaireSaleLotDetailDto lot, float viewPartyHoldCts, string companyId)
+        {
+            var holdRows = await GetActivePartyHoldRowsAsync(lot.LotNo, companyId);
+            float activeHoldCts = RoundCarat(holdRows.Sum(r => r.HoldCarats));
+            float finalHoldCts = activeHoldCts > 0 ? activeHoldCts : RoundCarat(viewPartyHoldCts);
+
+            lot.PartyHoldCarats = finalHoldCts > 0 ? finalHoldCts : 0f;
+            if (holdRows.Count > 0)
+            {
+                lot.PartyHoldParties = string.Join(", ", holdRows
+                    .Select(r => (r.PartyName ?? "").Trim())
+                    .Where(s => !string.IsNullOrEmpty(s))
+                    .Distinct(StringComparer.OrdinalIgnoreCase));
+                lot.PartyHoldInvNos = string.Join(", ", holdRows
+                    .Select(r => (r.InvNo ?? "").Trim())
+                    .Where(s => !string.IsNullOrEmpty(s))
+                    .Distinct(StringComparer.OrdinalIgnoreCase));
+            }
+        }
+
+        private async Task<SolitaireSaleLotDetailDto?> GetHeldLotFallbackAsync(
+            string lotNo, float sBaseRate, int curCode, string companyId)
+        {
+            var stockRow = await GetLotClosingStockRowAsync(lotNo, companyId);
+            var holdRows = await GetActivePartyHoldRowsAsync(lotNo, companyId);
+            float viewHold = RoundCarat(stockRow?.PartyHoldCts ?? 0f);
+            float activeHold = RoundCarat(holdRows.Sum(r => r.HoldCarats));
+            if (viewHold <= 0 && activeHold <= 0)
+                return null;
+
+            var latestHold = holdRows.FirstOrDefault();
+            float onHand = RoundCarat(stockRow?.OnHandCarats3Dec ?? 0f);
+            float balance = RoundCarat(stockRow?.BalanceCarats3Dec ?? 0f);
+            float effectiveOnHand = onHand > 0 ? onHand : (balance > 0 ? balance : 0f);
+            float rate = latestHold?.Rate ?? stockRow?.Rate ?? 0f;
+
+            if (sBaseRate > 0 && sBaseRate != 1 && rate != 0 && latestHold == null)
+            {
+                string sCurOperator = await GetSCurOperatorAsync(curCode, companyId);
+                string op = GetSCurOperatorToCon(sCurOperator);
+                rate = op == "/" ? rate / sBaseRate : rate * sBaseRate;
+            }
+
+            var dto = new SolitaireSaleLotDetailDto
+            {
+                LotNo = stockRow?.LotNo ?? latestHold?.LotNo ?? lotNo.Trim(),
+                ItemName = !string.IsNullOrWhiteSpace(stockRow?.ItemName) ? stockRow.ItemName : latestHold?.ItemName,
+                Weight = effectiveOnHand,
+                OnHandCarats3Dec = effectiveOnHand,
+                BalanceCarats3Dec = balance,
+                HasClosingStock = stockRow != null,
+                Pcs = latestHold?.Pcs > 0 ? latestHold.Pcs : 1,
+                MRP = latestHold?.MRP ?? 0f,
+                Back = latestHold?.Back ?? 0f,
+                Rate = rate,
+                PartyHoldCarats = activeHold > 0 ? activeHold : viewHold,
+                PartyHoldParties = string.Join(", ", holdRows
+                    .Select(r => (r.PartyName ?? "").Trim())
+                    .Where(s => !string.IsNullOrEmpty(s))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)),
+                PartyHoldInvNos = string.Join(", ", holdRows
+                    .Select(r => (r.InvNo ?? "").Trim())
+                    .Where(s => !string.IsNullOrEmpty(s))
+                    .Distinct(StringComparer.OrdinalIgnoreCase))
+            };
+            return dto;
         }
 
         private async Task ApplyOnHandWeightsAsync(List<SolitaireSaleLotDetailDto> lots, string companyId)
@@ -1013,13 +1142,31 @@ namespace Dia_CoreAPI.Repositories.Classes.Solitaires.Solitaires_Transaction
             if (lots == null || lots.Count == 0) return;
             foreach (var lot in lots)
             {
-                float onHand = RoundCarat(lot.OnHandCarats3Dec);
-                if (onHand == 0) onHand = RoundCarat(lot.BalanceCarats3Dec);
-                if (onHand == 0)
-                    onHand = await GetLotOnHandCaratsAsync(lot.LotNo, companyId);
-                if (onHand <= 0) continue;
-                lot.OnHandCarats3Dec = onHand;
-                lot.Weight = onHand;
+                var stockRow = await GetLotClosingStockRowAsync(lot.LotNo, companyId);
+                float viewPartyHoldCts = 0f;
+                if (stockRow != null)
+                {
+                    lot.HasClosingStock = true;
+                    float rowOnHand = RoundCarat(stockRow.OnHandCarats3Dec);
+                    float rowBalance = RoundCarat(stockRow.BalanceCarats3Dec);
+                    float effective = rowOnHand > 0 ? rowOnHand : (rowBalance > 0 ? rowBalance : 0f);
+                    lot.OnHandCarats3Dec = effective;
+                    lot.BalanceCarats3Dec = rowBalance;
+                    lot.Weight = effective;
+                    viewPartyHoldCts = RoundCarat(stockRow.PartyHoldCts);
+                }
+                else
+                {
+                    float onHand = RoundCarat(lot.OnHandCarats3Dec);
+                    if (onHand == 0) onHand = RoundCarat(lot.BalanceCarats3Dec);
+                    if (onHand > 0)
+                    {
+                        lot.OnHandCarats3Dec = onHand;
+                        lot.Weight = onHand;
+                    }
+                }
+
+                await PopulatePartyHoldMetadataAsync(lot, viewPartyHoldCts, companyId);
             }
         }
 
@@ -1028,6 +1175,8 @@ namespace Dia_CoreAPI.Repositories.Classes.Solitaires.Solitaires_Transaction
             if (lot == null) return 0f;
             float onHand = RoundCarat(lot.OnHandCarats3Dec);
             if (onHand == 0) onHand = RoundCarat(lot.BalanceCarats3Dec);
+            if (lot.HasClosingStock || lot.PartyHoldCarats > 0)
+                return onHand > 0 ? onHand : 0f;
             if (onHand == 0) onHand = RoundCarat(lot.Weight);
             return onHand;
         }
