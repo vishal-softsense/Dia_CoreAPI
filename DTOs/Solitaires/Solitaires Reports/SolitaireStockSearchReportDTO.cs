@@ -255,5 +255,6 @@ namespace Dia_CoreAPI.DTOs.Solitaires.Solitaires_Reports
         public decimal BalanceStock { get; set; }
         public decimal BalancePrice { get; set; }
         public decimal BalanceAmount { get; set; }
+        public string? InvNo { get; set; }
     }
 }
