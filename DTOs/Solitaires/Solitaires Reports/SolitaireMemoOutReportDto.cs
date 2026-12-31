@@ -82,5 +82,15 @@ namespace Dia_CoreAPI.DTOs.Solitaires.Solitaires_Reports
         public string? MemoReturnTime { get; set; }
         /// <summary>MVC MemoExcelGenerate column Z (Prio).</summary>
         public string? Prio { get; set; }
+        public string? MfgSeriesID { get; set; }
+        public string? MfgPacketID { get; set; }
+        public string? SizeId { get; set; }
+        public double L { get; set; }
+        public double W { get; set; }
+        public double D { get; set; }
+        public string? Diam { get; set; }
+        public double TotDepth { get; set; }
+        public double TablePer { get; set; }
+        public string? LABComments { get; set; }
     }
 }
