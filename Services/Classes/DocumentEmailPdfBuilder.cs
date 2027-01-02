@@ -118,14 +118,16 @@ namespace Dia_CoreAPI.Services.Classes
 
             var key = CollapseKey(rawFmt);
 
-            // Match registry.js lines 111-114:
+            // Match registry.js:
+            // - "Mix Memo Dubai Single Fomat" -> Dual copy with Size column + Pcs/Carats/AvgRate/Amount TOTAL row
             // - "MixMemoDual" -> Dual copy
             // - "MixMemoUSA" with < 11 items -> Dual copy (OFFICE COPY + CUSTOMER COPY on one Letter page)
             // - "MixMemoUSA_Stella" or "MixMemoUSA" with >= 11 items -> Full-page GENERAL MEMO
-            bool useDual = key.Contains("dual") || (key == "mixmemousa" && items.Count < 11);
+            bool useSizeDual = key == "mixmemodubaisinglefomat" || key == "mixmemodubaisingleformat";
+            bool useDual = useSizeDual || key.Contains("dual") || (key == "mixmemousa" && items.Count < 11);
 
             return useDual
-                ? BuildMixMemoDualPdf(data, items, company, logoBytes)
+                ? BuildMixMemoDualPdf(data, items, company, logoBytes, includeSizeColumn: useSizeDual)
                 : BuildMixMemoUsaPdf(data, items, company, logoBytes);
         }
 
@@ -134,16 +136,23 @@ namespace Dia_CoreAPI.Services.Classes
             MixMemoOutPrintViewDto data,
             List<MixMemoOutPrintItemDto> items,
             CompanyEmailSettings company,
-            byte[]? logoBytes)
+            byte[]? logoBytes,
+            bool includeSizeColumn = false)
         {
             const int pageSize = 10;
             var pages = PaginateFixed(items, pageSize);
             int dec = company.AmountDecimals;
 
+            int totalPcs = items.Sum(i => i.Qty);
             double totalWeight = items.Sum(i => i.Weight);
-            double totalAmount = items.Sum(i => i.Amount > 0 ? i.Amount : i.MasterCurrencyAmount);
+            double itemsAmountSum = items.Sum(i => i.Amount > 0 ? i.Amount : i.MasterCurrencyAmount);
+            double totalAmount = data.SubTotal != 0 ? data.SubTotal : itemsAmountSum;
+            double avgRate = totalWeight > 0 ? totalAmount / totalWeight : 0;
             double plusMinus = data.PlusMinusAmount;
             double finalAmount = totalAmount + plusMinus;
+            string curSym = string.IsNullOrWhiteSpace(data.CurrencySymbol)
+                ? (string.Equals(data.Currency?.Trim(), "USD", StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(data.Currency) ? "$" : data.Currency!.Trim())
+                : data.CurrencySymbol!.Trim();
             string dateStr = FormatDateLong(data.TrnDate);
             string footerText = string.IsNullOrWhiteSpace(company.CompanyFooter) ? "Powered by SoftOnCloud" : company.CompanyFooter;
 
@@ -216,19 +225,34 @@ namespace Dia_CoreAPI.Services.Classes
                         });
                     });
 
-                    // 8-column Items table matching MixMemoDualFormat.js
+                    // Items table matching MixMemoDualFormat.js (8 columns standard, 9 columns when includeSizeColumn=true)
                     copy.Item().PaddingTop(3).Table(table =>
                     {
                         table.ColumnsDefinition(cols =>
                         {
-                            cols.RelativeColumn(5);   // Sr No
-                            cols.RelativeColumn(25);  // DESCRIPTION
-                            cols.RelativeColumn(7);   // Pcs
-                            cols.RelativeColumn(12);  // Carat / Qty.
-                            cols.RelativeColumn(11);  // Price / Carat
-                            cols.RelativeColumn(10);  // Return Cts
-                            cols.RelativeColumn(10);  // Kept Cts
-                            cols.RelativeColumn(20);  // Amount
+                            if (includeSizeColumn)
+                            {
+                                cols.RelativeColumn(5);   // Sr No
+                                cols.RelativeColumn(23);  // DESCRIPTION
+                                cols.RelativeColumn(11);  // SIZE
+                                cols.RelativeColumn(6);   // Pcs
+                                cols.RelativeColumn(9);   // Carats
+                                cols.RelativeColumn(10);  // Rate
+                                cols.RelativeColumn(9);   // Return
+                                cols.RelativeColumn(9);   // Kept
+                                cols.RelativeColumn(18);  // Amount
+                            }
+                            else
+                            {
+                                cols.RelativeColumn(5);   // Sr No
+                                cols.RelativeColumn(25);  // DESCRIPTION
+                                cols.RelativeColumn(7);   // Pcs
+                                cols.RelativeColumn(12);  // Carat / Qty.
+                                cols.RelativeColumn(11);  // Price / Carat
+                                cols.RelativeColumn(10);  // Return Cts
+                                cols.RelativeColumn(10);  // Kept Cts
+                                cols.RelativeColumn(20);  // Amount
+                            }
                         });
 
                         IContainer Th(IContainer c) => c.Background("#C0C0C0").Border(0.6f).BorderColor("#A2A1A1").Padding(2).AlignCenter().AlignMiddle();
@@ -239,12 +263,14 @@ namespace Dia_CoreAPI.Services.Classes
                         {
                             h.Cell().Element(Th).Text("Sr No").Bold().FontSize(7.2f);
                             h.Cell().Element(Th).Text("DESCRIPTION").Bold().FontSize(7.2f);
+                            if (includeSizeColumn)
+                                h.Cell().Element(Th).Text("SIZE").Bold().FontSize(7.2f);
                             h.Cell().Element(Th).Text("Pcs").Bold().FontSize(7.2f);
-                            h.Cell().Element(Th).Text("Carat / Qty.").Bold().FontSize(7.2f);
-                            h.Cell().Element(Th).Text("Price / Carat").Bold().FontSize(7.2f);
-                            h.Cell().Element(Th).Text("Return Cts").Bold().FontSize(7.2f);
-                            h.Cell().Element(Th).Text("Kept Cts").Bold().FontSize(7.2f);
-                            h.Cell().Element(Th).Text("Amount").Bold().FontSize(7.2f);
+                            h.Cell().Element(Th).Text(includeSizeColumn ? "Carats" : "Carat / Qty.").Bold().FontSize(7.2f);
+                            h.Cell().Element(Th).Text(includeSizeColumn ? "Rate" : "Price / Carat").Bold().FontSize(7.2f);
+                            h.Cell().Element(Th).Text(includeSizeColumn ? "Return" : "Return Cts").Bold().FontSize(7.2f);
+                            h.Cell().Element(Th).Text(includeSizeColumn ? "Kept" : "Kept Cts").Bold().FontSize(7.2f);
+                            h.Cell().Element(Th).Text(includeSizeColumn ? $"Amount ({curSym})" : "Amount").Bold().FontSize(7.2f);
                         });
 
                         foreach (var item in pageItems)
@@ -253,14 +279,20 @@ namespace Dia_CoreAPI.Services.Classes
                             var desc = !string.IsNullOrWhiteSpace(item.Description) ? item.Description : (item.StockNo ?? "");
                             var amt = item.Amount > 0 ? item.Amount : item.MasterCurrencyAmount;
                             var rate = item.PricePerCarat > 0 ? item.PricePerCarat : item.Rate;
+                            double kept = item.ReturnCarats > 0
+                                ? Math.Max(0, item.Weight - item.ReturnCarats)
+                                : item.SpCarats;
+                            bool showKept = item.ReturnCarats > 0 || kept > 0;
 
                             table.Cell().Element(Td).AlignCenter().Text(srNo.ToString(CultureInfo.InvariantCulture)).FontSize(7.5f);
                             table.Cell().Element(Td).AlignCenter().Text(desc).FontSize(7.5f);
+                            if (includeSizeColumn)
+                                table.Cell().Element(Td).AlignCenter().Text(Dia_CoreAPI.Utilities.MixPrintSizeHelper.FirstNonEmpty(item.Size, item.SizeId, item.SieveId) ?? "").FontSize(7.5f);
                             table.Cell().Element(Td).AlignCenter().Text(item.Qty.ToString(CultureInfo.InvariantCulture)).FontSize(7.5f);
                             table.Cell().Element(Td).AlignRight().Text(FormatCarat(item.Weight, company.ParcelCaratFormat)).FontSize(7.5f);
                             table.Cell().Element(Td).AlignRight().Text(FormatMoney(rate, dec)).FontSize(7.5f);
                             table.Cell().Element(Td).AlignRight().Text(item.ReturnCarats > 0 ? FormatCarat(item.ReturnCarats, company.ParcelCaratFormat) : "").FontSize(7.5f);
-                            table.Cell().Element(Td).AlignRight().Text(item.IssueCarats > 0 ? FormatCarat(item.IssueCarats, company.ParcelCaratFormat) : "").FontSize(7.5f);
+                            table.Cell().Element(Td).AlignRight().Text(showKept ? FormatCarat(kept, company.ParcelCaratFormat) : "").FontSize(7.5f);
                             table.Cell().Element(Td).AlignRight().Text(FormatMoney(amt, dec)).FontSize(7.5f);
                         }
 
@@ -270,6 +302,8 @@ namespace Dia_CoreAPI.Services.Classes
                         {
                             table.Cell().BorderLeft(0.5f).BorderColor("#A2A1A1").Element(EmptyTd).Text("");
                             table.Cell().Element(EmptyTd).Text("");
+                            if (includeSizeColumn)
+                                table.Cell().Element(EmptyTd).Text("");
                             table.Cell().Element(EmptyTd).Text("");
                             table.Cell().Element(EmptyTd).Text("");
                             table.Cell().Element(EmptyTd).Text("");
@@ -280,7 +314,32 @@ namespace Dia_CoreAPI.Services.Classes
 
                         if (!isLastPage)
                         {
-                            table.Cell().ColumnSpan(8).BorderTop(0.6f).BorderColor("#A2A1A1").Text("");
+                            table.Cell().ColumnSpan((uint)(includeSizeColumn ? 9 : 8)).BorderTop(0.6f).BorderColor("#A2A1A1").Text("");
+                        }
+                        else if (includeSizeColumn)
+                        {
+                            IContainer SumCell(IContainer c) => c.Border(0.6f).BorderColor("#999999").PaddingHorizontal(4).PaddingVertical(2).AlignMiddle();
+
+                            table.Cell().ColumnSpan(3).Element(SumCell).AlignCenter().Text("Total").Bold().FontSize(7.8f);
+                            table.Cell().Element(SumCell).AlignCenter().Text(totalPcs.ToString(CultureInfo.InvariantCulture)).Bold().FontSize(7.8f);
+                            table.Cell().Element(SumCell).AlignRight().Text(FormatCarat(totalWeight, company.ParcelCaratFormat)).Bold().FontSize(7.8f);
+                            table.Cell().Element(SumCell).AlignRight().Text(FormatMoney(avgRate, dec)).Bold().FontSize(7.8f);
+                            table.Cell().Element(SumCell).Text("");
+                            table.Cell().Element(SumCell).Text("");
+                            table.Cell().Element(SumCell).AlignRight().Text(FormatMoney(totalAmount, dec)).Bold().FontSize(7.8f);
+
+                            if (Math.Abs(plusMinus) > 0.0001)
+                            {
+                                table.Cell().ColumnSpan(8).Text("");
+                                table.Cell().Element(SumCell).Row(r =>
+                                {
+                                    r.RelativeItem().AlignLeft().Text("Round Off").FontSize(7.5f);
+                                    r.RelativeItem().AlignRight().Text(FormatMoney(plusMinus, dec)).Bold().FontSize(7.5f);
+                                });
+
+                                table.Cell().ColumnSpan(8).Text("");
+                                table.Cell().Element(SumCell).AlignRight().Text(FormatMoney(finalAmount, dec)).Bold().FontSize(8.2f);
+                            }
                         }
                         else
                         {
@@ -615,6 +674,8 @@ namespace Dia_CoreAPI.Services.Classes
 
             var key = CollapseKey(company.MixSalePrintFormat);
 
+            if (key == "mixsaledubaisinglefomat" || key == "mixsaledubaisingleformat")
+                return BuildMixSaleGeneralUsaPdf(data, items, company, logoBytes, includeSizeColumn: true);
             if (key.Contains("dubai"))
                 return BuildMixSaleDubaiPdf(data, items, company, logoBytes);
             if (key.Contains("format2"))
@@ -1607,12 +1668,13 @@ namespace Dia_CoreAPI.Services.Classes
             }).GeneratePdf();
         }
 
-        /// <summary>Matches React MixSalePrintUsaFormat.js — GENERAL INVOICE.</summary>
+        /// <summary>Matches React MixSalePrintUsaFormat.js — GENERAL INVOICE (or Mix Sale Dubai Single Fomat when includeSizeColumn=true).</summary>
         private static byte[] BuildMixSaleGeneralUsaPdf(
             MixSalePrintViewDto data,
             List<MixSalePrintItemDto> items,
             CompanyEmailSettings company,
-            byte[]? logoBytes)
+            byte[]? logoBytes,
+            bool includeSizeColumn = false)
         {
             const int pageSize = 20;
             var pages = PaginateFixed(items, pageSize);
@@ -1676,7 +1738,7 @@ namespace Dia_CoreAPI.Services.Classes
 
                                 row.RelativeItem(3.5f).Column(c =>
                                 {
-                                    c.Item().Text("GENERAL INVOICE").Bold().FontSize(15);
+                                    c.Item().Text(includeSizeColumn ? "INVOICE" : "GENERAL INVOICE").Bold().FontSize(15);
                                     c.Item().PaddingTop(4).Table(t =>
                                     {
                                         t.ColumnsDefinition(cols => { cols.ConstantColumn(62); cols.RelativeColumn(); });
@@ -1717,21 +1779,34 @@ namespace Dia_CoreAPI.Services.Classes
                                 t.Cell().Element(MTd).Text(data.Tracking ?? "").FontSize(7.5f);
                             });
 
-                            // 10-col Items Table matching MixSalePrintUsaFormat.js
+                            // Items Table matching MixSalePrintUsaFormat.js (10-col standard, 7-col when includeSizeColumn=true)
                             col.Item().Table(table =>
                             {
                                 table.ColumnsDefinition(cols =>
                                 {
-                                    cols.RelativeColumn(5.5f);  // Sr No
-                                    cols.RelativeColumn(5.5f);  // ITEM
-                                    cols.RelativeColumn(8f);    // MemoNo
-                                    cols.RelativeColumn(17.5f); // Stock #
-                                    cols.RelativeColumn(4.5f);  // QTY
-                                    cols.RelativeColumn(7.5f);  // WT.
-                                    cols.RelativeColumn(5.5f);  // TDC
-                                    cols.RelativeColumn(22f);   // DESCRIPTION
-                                    cols.RelativeColumn(11.5f); // Price/Carat
-                                    cols.RelativeColumn(12.5f); // Amount
+                                    if (includeSizeColumn)
+                                    {
+                                        cols.RelativeColumn(6f);   // Sr No
+                                        cols.RelativeColumn(32f);  // Description
+                                        cols.RelativeColumn(14f);  // Size
+                                        cols.RelativeColumn(8f);   // Pcs
+                                        cols.RelativeColumn(12f);  // Carats
+                                        cols.RelativeColumn(12f);  // Rate
+                                        cols.RelativeColumn(16f);  // Amount ($)
+                                    }
+                                    else
+                                    {
+                                        cols.RelativeColumn(5.5f);  // Sr No
+                                        cols.RelativeColumn(5.5f);  // ITEM
+                                        cols.RelativeColumn(8f);    // MemoNo
+                                        cols.RelativeColumn(17.5f); // Stock #
+                                        cols.RelativeColumn(4.5f);  // QTY
+                                        cols.RelativeColumn(7.5f);  // WT.
+                                        cols.RelativeColumn(5.5f);  // TDC
+                                        cols.RelativeColumn(22f);   // DESCRIPTION
+                                        cols.RelativeColumn(11.5f); // Price/Carat
+                                        cols.RelativeColumn(12.5f); // Amount
+                                    }
                                 });
 
                                 IContainer Th(IContainer c) => c.Background("#BFBFBF").Border(0.75f).BorderColor(Colors.Black).Padding(3.5f).AlignCenter().AlignMiddle();
@@ -1740,7 +1815,10 @@ namespace Dia_CoreAPI.Services.Classes
 
                                 table.Header(h =>
                                 {
-                                    foreach (var hdr in new[] { "Sr No", "ITEM", "MemoNo", "Stock #", "QTY", "WT.", "TDC", "DESCRIPTION", "Price/Carat", amountHeader })
+                                    var hdrs = includeSizeColumn
+                                        ? new[] { "SR NO", "DESCRIPTION", "SIZE", "PCS", "CARATS", "RATE", amountHeader }
+                                        : new[] { "Sr No", "ITEM", "MemoNo", "Stock #", "QTY", "WT.", "TDC", "DESCRIPTION", "Price/Carat", amountHeader };
+                                    foreach (var hdr in hdrs)
                                         h.Cell().Element(Th).Text(hdr).Bold().FontSize(7.4f);
                                 });
 
@@ -1752,32 +1830,72 @@ namespace Dia_CoreAPI.Services.Classes
                                     double rate = item.PricePerCarat > 0 ? item.PricePerCarat : item.Rate;
                                     double amt = item.Amount > 0 ? item.Amount : item.MasterCurrencyAmount;
 
-                                    table.Cell().Element(Td).AlignCenter().Text(srNo.ToString(CultureInfo.InvariantCulture)).FontSize(7.6f);
-                                    table.Cell().Element(Td).AlignCenter().Element(imgCell =>
+                                    if (includeSizeColumn)
                                     {
-                                        if (item.ImageFullPath != null && item.ImageFullPath.Length > 0)
+                                        table.Cell().Element(Td).AlignCenter().Text(srNo.ToString(CultureInfo.InvariantCulture)).FontSize(7.6f);
+                                        table.Cell().Element(Td).AlignLeft().Text(!string.IsNullOrWhiteSpace(item.ItemName) ? item.ItemName : (item.Description ?? "")).FontSize(7.6f);
+                                        table.Cell().Element(Td).AlignCenter().Text(Dia_CoreAPI.Utilities.MixPrintSizeHelper.FirstNonEmpty(item.Size, item.SizeId, item.SieveId) ?? "").FontSize(7.6f);
+                                        table.Cell().Element(Td).AlignCenter().Text(pcs.ToString(CultureInfo.InvariantCulture)).FontSize(7.6f);
+                                        table.Cell().Element(Td).AlignRight().Text(FormatCarat(wt, company.ParcelCaratFormat)).FontSize(7.6f);
+                                        table.Cell().Element(Td).AlignRight().Text(FormatMoney(rate, dec)).FontSize(7.6f);
+                                        table.Cell().Element(Td).AlignRight().Text(FormatMoney(amt, dec)).FontSize(7.6f);
+                                    }
+                                    else
+                                    {
+                                        table.Cell().Element(Td).AlignCenter().Text(srNo.ToString(CultureInfo.InvariantCulture)).FontSize(7.6f);
+                                        table.Cell().Element(Td).AlignCenter().Element(imgCell =>
                                         {
-                                            try { imgCell.MaxWidth(36).MaxHeight(26).Image(item.ImageFullPath).FitArea(); }
-                                            catch { imgCell.Text(""); }
-                                        }
-                                        else
-                                        {
-                                            imgCell.Text("");
-                                        }
-                                    });
-                                    table.Cell().Element(Td).AlignCenter().Text(item.MemoNo ?? "").FontSize(7.6f);
-                                    table.Cell().Element(Td).AlignLeft().Text(item.Lotno ?? item.StockNo ?? "").FontSize(7.6f);
-                                    table.Cell().Element(Td).AlignCenter().Text(pcs.ToString(CultureInfo.InvariantCulture)).FontSize(7.6f);
-                                    table.Cell().Element(Td).AlignRight().Text(FormatCarat(wt, company.ParcelCaratFormat)).FontSize(7.6f);
-                                    table.Cell().Element(Td).AlignRight().Text(item.TotalDiamondCarat.HasValue ? FormatCarat(item.TotalDiamondCarat.Value, company.ParcelCaratFormat) : "").FontSize(7.6f);
-                                    table.Cell().Element(Td).AlignLeft().Text(!string.IsNullOrWhiteSpace(item.ItemName) ? item.ItemName : (item.Description ?? "")).FontSize(7.6f);
-                                    table.Cell().Element(Td).AlignRight().Text(FormatMoney(rate, dec)).FontSize(7.6f);
-                                    table.Cell().Element(Td).AlignRight().Text(FormatMoney(amt, dec)).FontSize(7.6f);
+                                            if (item.ImageFullPath != null && item.ImageFullPath.Length > 0)
+                                            {
+                                                try { imgCell.MaxWidth(36).MaxHeight(26).Image(item.ImageFullPath).FitArea(); }
+                                                catch { imgCell.Text(""); }
+                                            }
+                                            else
+                                            {
+                                                imgCell.Text("");
+                                            }
+                                        });
+                                        table.Cell().Element(Td).AlignCenter().Text(item.MemoNo ?? "").FontSize(7.6f);
+                                        table.Cell().Element(Td).AlignLeft().Text(item.Lotno ?? item.StockNo ?? "").FontSize(7.6f);
+                                        table.Cell().Element(Td).AlignCenter().Text(pcs.ToString(CultureInfo.InvariantCulture)).FontSize(7.6f);
+                                        table.Cell().Element(Td).AlignRight().Text(FormatCarat(wt, company.ParcelCaratFormat)).FontSize(7.6f);
+                                        table.Cell().Element(Td).AlignRight().Text(item.TotalDiamondCarat.HasValue ? FormatCarat(item.TotalDiamondCarat.Value, company.ParcelCaratFormat) : "").FontSize(7.6f);
+                                        table.Cell().Element(Td).AlignLeft().Text(!string.IsNullOrWhiteSpace(item.ItemName) ? item.ItemName : (item.Description ?? "")).FontSize(7.6f);
+                                        table.Cell().Element(Td).AlignRight().Text(FormatMoney(rate, dec)).FontSize(7.6f);
+                                        table.Cell().Element(Td).AlignRight().Text(FormatMoney(amt, dec)).FontSize(7.6f);
+                                    }
                                 }
 
                                 if (!isLastPage)
                                 {
-                                    table.Cell().ColumnSpan(10).BorderTop(0.75f).BorderColor(Colors.Black).Text("");
+                                    table.Cell().ColumnSpan((uint)(includeSizeColumn ? 7 : 10)).BorderTop(0.75f).BorderColor(Colors.Black).Text("");
+                                }
+                                else if (includeSizeColumn)
+                                {
+                                    table.Cell().ColumnSpan(3).Element(TdFull).AlignCenter().Text("TOTAL").Bold().FontSize(8f);
+                                    table.Cell().Element(TdFull).AlignCenter().Text(totalQty.ToString(CultureInfo.InvariantCulture)).Bold().FontSize(8f);
+                                    table.Cell().Element(TdFull).AlignRight().Text(FormatCarat(totalWeight, company.ParcelCaratFormat)).Bold().FontSize(8f);
+                                    table.Cell().Element(TdFull).AlignRight().Text(FormatMoney(avgPrice, dec)).Bold().FontSize(8f);
+                                    table.Cell().Element(TdFull).AlignRight().Text(FormatMoney(totalAmount, dec)).Bold().FontSize(8f);
+
+                                    if (data.Charges > 0 || data.Discount > 0)
+                                    {
+                                        table.Cell().ColumnSpan(5).Element(TdFull).AlignLeft().Text("Terms: Due upon receipt").Bold().FontSize(7.8f);
+                                        table.Cell().Element(TdFull).AlignRight().Column(sc =>
+                                        {
+                                            sc.Item().AlignRight().Text("Sub Total").FontSize(7.8f);
+                                            sc.Item().PaddingTop(2).AlignRight().Text("Charges").FontSize(7.8f);
+                                            sc.Item().PaddingTop(2).AlignRight().Text("Discount").FontSize(7.8f);
+                                            sc.Item().PaddingTop(3).AlignRight().Text("TOTAL").Bold().FontSize(8.8f);
+                                        });
+                                        table.Cell().Element(TdFull).AlignRight().Column(vc =>
+                                        {
+                                            vc.Item().AlignRight().Text(FormatMoney(totalAmount, dec)).FontSize(8f);
+                                            vc.Item().PaddingTop(2).AlignRight().Text(data.Charges > 0 ? FormatMoney(data.Charges, dec) : " ").FontSize(8f);
+                                            vc.Item().PaddingTop(2).AlignRight().Text(data.Discount > 0 ? FormatMoney(data.Discount, dec) : " ").FontSize(8f);
+                                            vc.Item().PaddingTop(3).AlignRight().Text(FormatMoney(finalTotal, dec)).Bold().FontSize(8.8f);
+                                        });
+                                    }
                                 }
                                 else
                                 {

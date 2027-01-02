@@ -458,8 +458,12 @@ namespace Dia_CoreAPI.Utilities
             bool isDropdownSp = IsStockDropdownSp(spOrSql);
             bool needsMasterLookup = NeedsMasterLookup(spOrSql);
 
-            var props = type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
-                .ToDictionary(p => p.Name, p => p, StringComparer.OrdinalIgnoreCase);
+            var props = new Dictionary<string, PropertyInfo>(StringComparer.OrdinalIgnoreCase);
+            foreach (var p in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+            {
+                // Legacy row/DTO classes may define case-only aliases (e.g., ZipCode/Zipcode, LotNo/lotno).
+                props.TryAdd(p.Name, p);
+            }
 
             var itemCodes = new HashSet<int>();
             var lotNos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

@@ -151,66 +151,37 @@ namespace Dia_CoreAPI.Services.Classes.Masters
             }
         }
 
+        private static string ResolveInvoiceFormatType(string? name)
+        {
+            var normalized = Regex.Replace((name ?? string.Empty).Trim(), @"\s+", " ").ToUpperInvariant();
+            return normalized switch
+            {
+                "DEFAULT MEMO PRINT FORMAT SOLITAIRE" => "Memo",
+                "DEFAULT MEMO PRINT FORMAT PARCEL" => "ParcelMemo",
+                "DEFAULT SALE INVOICE PRINT FORMAT SOLITAIRE" => "Sale",
+                "DEFAULT SALE INVOICE PRINT FORMAT PARCEL" => "ParcelSale",
+                "DEFAULT STOCK LIST FORMAT" => "StockList",
+                "INV PRINT DATE" => "InvPrintDate",
+                "DEFAULT SALE RETURN INVOICE PRINT FORMAT PARCEL" => "ParcelSaleReturn",
+                "DECIMALININVOICEAMOUNT" => "SetDeci",
+                "JEWELLERYMETALAMOUNTCALCULATEONGOLDWEIGHT" => "SetCalculate",
+                "DEFAULT MIX MEMO PRINT FORMAT" => "MixMemo",
+                "DEFAULT MIX SALE PRINT FORMAT" => "MixSale",
+                "DEFAULT JEWELLERY SALE PRINT FORMAT" => "JewSale",
+                "DEFAULT JEWELLERY MEMO PRINT FORMAT" => "JewMemo",
+                "DEFAULT JEWELLERY MEMO IN PRINT FORMAT" => "JewMemoIn",
+                "DEFAULT JEWELLERY PURCHASE PRINT FORMAT" => "JewPurchase",
+                "DEFAULT JEWELLERY SALE RETURN PRINT FORMAT" => "JewSaleReturn",
+                "DEFAULT JEWELLERY PURCHASE RETURN PRINT FORMAT" => "JewPurchaseReturn",
+                _ => string.Empty
+            };
+        }
+
         public async Task<(CompanySettingMaster? Setting, IEnumerable<GetInvoiceFormatData> Formats)> GetInvoiceFormatSettingAsync(int Id, string name, string companyId)
         {
             var list = await _settingRepository.GetSettingListAsync($" AND ID = {Id}", companyId);
             var setting = list.FirstOrDefault();
-
-            string type = "";
-            switch (name)
-            {
-                case "DEFAULT MEMO PRINT FORMAT SOLITAIRE":
-                    type = "Memo";
-                    break;
-                case "DEFAULT MEMO PRINT FORMAT PARCEL":
-                    type = "ParcelMemo";
-                    break;
-                case "DEFAULT SALE INVOICE  PRINT FORMAT SOLITAIRE":
-                    type = "Sale";
-                    break;
-                case "DEFAULT SALE INVOICE  PRINT FORMAT PARCEL":
-                    type = "ParcelSale";
-                    break;
-                case "DEFAULT STOCK LIST FORMAT":
-                    type = "StockList";
-                    break;
-                case "Inv Print Date":
-                    type = "InvPrintDate";
-                    break;
-                case "DEFAULT SALE RETURN INVOICE  PRINT FORMAT PARCEL":
-                    type = "ParcelSaleReturn";
-                    break;
-                case "DecimalinInvoiceAmount":
-                    type = "SetDeci";
-                    break;
-                case "JewelleryMetalAmountCalculateOnGoldWeight":
-                    type = "SetCalculate";
-                    break;
-                case "DEFAULT MIX MEMO PRINT FORMAT":
-                    type = "MixMemo";
-                    break;
-                case "DEFAULT MIX SALE PRINT FORMAT":
-                    type = "MixSale";
-                    break;
-                case "DEFAULT JEWELLERY SALE PRINT FORMAT":
-                    type = "JewSale";
-                    break;
-                case "DEFAULT JEWELLERY MEMO PRINT FORMAT":
-                    type = "JewMemo";
-                    break;
-                case "DEFAULT JEWELLERY MEMO IN PRINT FORMAT":
-                    type = "JewMemoIn";
-                    break;
-                case "DEFAULT JEWELLERY PURCHASE PRINT FORMAT":
-                    type = "JewPurchase";
-                    break;
-                case "DEFAULT JEWELLERY SALE RETURN PRINT FORMAT":
-                    type = "JewSaleReturn";
-                    break;
-                case "DEFAULT JEWELLERY PURCHASE RETURN PRINT FORMAT":
-                    type = "JewPurchaseReturn";
-                    break;
-            }
+            string type = ResolveInvoiceFormatType(setting?.Name ?? name);
 
             var formats = await _settingRepository.GetInvoiceFormatListAsync($"AND Type = ''{type}''", companyId);
             return (setting, formats);
@@ -218,46 +189,7 @@ namespace Dia_CoreAPI.Services.Classes.Masters
 
         public async Task<string?> GetInvoicePreviewPathAsync(string name, string value, string companyId)
         {
-            string type = "";
-            switch (name)
-            {
-                case "DEFAULT MEMO PRINT FORMAT SOLITAIRE":
-                    type = "Memo";
-                    break;
-                case "DEFAULT MEMO PRINT FORMAT PARCEL":
-                    type = "ParcelMemo";
-                    break;
-                case "DEFAULT SALE INVOICE  PRINT FORMAT SOLITAIRE":
-                    type = "Sale";
-                    break;
-                case "DEFAULT SALE INVOICE  PRINT FORMAT PARCEL":
-                    type = "ParcelSale";
-                    break;
-                case "DEFAULT MIX MEMO PRINT FORMAT":
-                    type = "MixMemo";
-                    break;
-                case "DEFAULT MIX SALE PRINT FORMAT":
-                    type = "MixSale";
-                    break;
-                case "DEFAULT JEWELLERY SALE PRINT FORMAT":
-                    type = "JewSale";
-                    break;
-                case "DEFAULT JEWELLERY MEMO PRINT FORMAT":
-                    type = "JewMemo";
-                    break;
-                case "DEFAULT JEWELLERY MEMO IN PRINT FORMAT":
-                    type = "JewMemoIn";
-                    break;
-                case "DEFAULT JEWELLERY PURCHASE PRINT FORMAT":
-                    type = "JewPurchase";
-                    break;
-                case "DEFAULT JEWELLERY SALE RETURN PRINT FORMAT":
-                    type = "JewSaleReturn";
-                    break;
-                case "DEFAULT JEWELLERY PURCHASE RETURN PRINT FORMAT":
-                    type = "JewPurchaseReturn";
-                    break;
-            }
+            string type = ResolveInvoiceFormatType(name);
 
             return await _settingRepository.GetInvoicePathAsync($"AND Type = ''{type}'' AND FormateName = ''{value}''", companyId);
         }

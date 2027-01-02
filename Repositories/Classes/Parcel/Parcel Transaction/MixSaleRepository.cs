@@ -321,6 +321,9 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
             foreach (var item in items)
                 NormalizePurchaseItem(item);
 
+            if (items.Count > 0)
+                await EnrichItemSpecsAsync(items, companyId);
+
             return new MixSaleDetailDto
             {
                 Header = header,
@@ -427,12 +430,32 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
 
             if (string.IsNullOrWhiteSpace(item.Shape) && !string.IsNullOrWhiteSpace(item.ShapeId))
                 item.Shape = item.ShapeId;
+            if (string.IsNullOrWhiteSpace(item.Shape))
+                item.Shape = item.PShape;
+
+            if (string.IsNullOrWhiteSpace(item.Size))
+                item.Size = Dia_CoreAPI.Utilities.MixPrintSizeHelper.FirstNonEmpty(item.PSize, item.SizeId, item.Size);
+            if (string.IsNullOrWhiteSpace(item.PSize))
+                item.PSize = item.Size;
+            if (string.IsNullOrWhiteSpace(item.SizeId))
+                item.SizeId = item.Size;
+
+            if (string.IsNullOrWhiteSpace(item.Sieve))
+                item.Sieve = Dia_CoreAPI.Utilities.MixPrintSizeHelper.FirstNonEmpty(item.PSieve, item.SieveId, item.Sieve);
+            if (string.IsNullOrWhiteSpace(item.PSieve))
+                item.PSieve = item.Sieve;
+            if (string.IsNullOrWhiteSpace(item.SieveId))
+                item.SieveId = item.Sieve;
 
             if (string.IsNullOrWhiteSpace(item.Color) && !string.IsNullOrWhiteSpace(item.ColorId))
                 item.Color = item.ColorId;
+            if (string.IsNullOrWhiteSpace(item.Color))
+                item.Color = item.PColor;
 
             if (string.IsNullOrWhiteSpace(item.Clarity) && !string.IsNullOrWhiteSpace(item.ClarityId))
                 item.Clarity = item.ClarityId;
+            if (string.IsNullOrWhiteSpace(item.Clarity))
+                item.Clarity = item.PClarity;
 
             if (string.IsNullOrWhiteSpace(item.PShape))
                 item.PShape = item.ShapeId ?? item.Shape;
@@ -474,6 +497,68 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                 item.RtnCarats = 0f;
                 item.RtnCts = rawReturn;
                 item.ReturnCarats = rawReturn;
+            }
+        }
+
+        private sealed class ItemSpecLookupRow
+        {
+            public string? LotNo { get; set; }
+            public string? ShapeId { get; set; }
+            public string? ColorId { get; set; }
+            public string? ClarityId { get; set; }
+            public string? SizeId { get; set; }
+            public string? SieveId { get; set; }
+        }
+
+        private async Task EnrichItemSpecsAsync(List<MixSaleItemDto> items, string companyId)
+        {
+            var missingLots = items
+                .Where(item =>
+                    !IsJewelleryItem(item)
+                    && !string.Equals(item.StockType, "Shipping", StringComparison.OrdinalIgnoreCase)
+                    && !string.IsNullOrWhiteSpace(item.LotNo)
+                    && (string.IsNullOrWhiteSpace(item.Shape)
+                        || string.IsNullOrWhiteSpace(item.Color)
+                        || string.IsNullOrWhiteSpace(item.Clarity)
+                        || string.IsNullOrWhiteSpace(item.Size)
+                        || string.IsNullOrWhiteSpace(item.Sieve)))
+                .Select(item => item.LotNo!.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (missingLots.Count == 0)
+                return;
+
+            try
+            {
+                string inClause = string.Join(",", missingLots.Select(l => $"'{EscapeSql(l)}'"));
+                string sql = $@"
+                    SELECT LotNo, ShapeId, ColorId, ClarityId, SizeId, SieveId
+                    FROM TabItemMaster
+                    WHERE ISNULL(DeleteFlag, 0) <> 1
+                      AND LotNo IN ({inClause})";
+
+                var masterRows = (await _sqlDataAccess.SelectRawSql<ItemSpecLookupRow>(sql, companyId)).ToList();
+                var byLot = masterRows
+                    .Where(m => !string.IsNullOrWhiteSpace(m.LotNo))
+                    .GroupBy(m => m.LotNo!.Trim(), StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+                foreach (var item in items)
+                {
+                    if (string.IsNullOrWhiteSpace(item.LotNo) || !byLot.TryGetValue(item.LotNo.Trim(), out var m))
+                        continue;
+
+                    if (string.IsNullOrWhiteSpace(item.Shape)) { item.Shape = m.ShapeId; item.PShape = m.ShapeId; item.ShapeId = m.ShapeId; }
+                    if (string.IsNullOrWhiteSpace(item.Color)) { item.Color = m.ColorId; item.PColor = m.ColorId; item.ColorId = m.ColorId; }
+                    if (string.IsNullOrWhiteSpace(item.Clarity)) { item.Clarity = m.ClarityId; item.PClarity = m.ClarityId; item.ClarityId = m.ClarityId; }
+                    if (string.IsNullOrWhiteSpace(item.Size)) { item.Size = m.SizeId; item.PSize = m.SizeId; item.SizeId = m.SizeId; }
+                    if (string.IsNullOrWhiteSpace(item.Sieve)) { item.Sieve = m.SieveId; item.PSieve = m.SieveId; item.SieveId = m.SieveId; }
+                }
+            }
+            catch
+            {
+                // Keep edit screen functional if lookup fails
             }
         }
 
@@ -1257,8 +1342,11 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                 ? GetPrintDouble(header, "TotAmount", "NetAmount")
                 : GetPrintDouble(header, "NetMAmount", "TotAmount");
 
-            double charges = GetPrintDouble(header, "Charges", "FreightCharges", "LabCharges", "OtherCharges");
-            double discount = GetPrintDouble(header, "Discount", "InvDisc", "InvDiscAmt", "NetDiscAmt");
+            double baseCharges = GetPrintDouble(header, "Charges", "FreightCharges", "LabCharges", "OtherCharges");
+            double baseDiscount = GetPrintDouble(header, "Discount", "InvDiscAmt", "NetDiscAmt");
+            double adjustment = GetPrintDouble(header, "PlusMinusAmount") + GetPrintDouble(header, "RoundAmount");
+            double charges = baseCharges + (adjustment > 0 ? adjustment : 0);
+            double discount = baseDiscount + (adjustment < 0 ? Math.Abs(adjustment) : 0);
 
             var result = new MixSalePrintViewDto
             {
@@ -1304,12 +1392,14 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
 
             // Cache AddJewImages folder settings once per print (Drive name → fileId)
             List<KeyValuePair<string, string?>>? driveSettings = null;
+            var rowItemCodes = new List<long>();
 
             foreach (var dr in rows)
             {
                 if (dr is not IDictionary<string, object> rowDict)
                     continue;
 
+                rowItemCodes.Add(GetPrintInt(rowDict, "ItemCode"));
                 string? lotNo = ResolvePrintLotNo(rowDict);
                 byte[]? imageFromRow = GetPrintBytes(rowDict, "ImageFullPath", "ImagePath", "AssetImagePath");
                 // String path from sale row (SP often returns ImagePath as varchar, not byte[])
@@ -1349,6 +1439,9 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                     ? GetPrintNullableDouble(rowDict, "TotalDiamondCarat")
                     : null;
 
+                string? resolvedSize = Dia_CoreAPI.Utilities.MixPrintSizeHelper.FirstNonEmpty(
+                    GetPrintString(rowDict, "PSize", "Size", "SizeId", "PSieve", "Sieve", "SieveId"));
+
                 result.Items.Add(new MixSalePrintItemDto
                 {
                     MemoNo = GetPrintString(rowDict, "MemoNo", "ExportNo"),
@@ -1356,6 +1449,9 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                     StockNo = lotNo,
                     ItemName = itemName,
                     Description = itemName,
+                    Size = resolvedSize,
+                    SizeId = resolvedSize,
+                    SieveId = GetPrintString(rowDict, "PSieve", "Sieve", "SieveId"),
                     Pcs = pcs,
                     Qty = pcs,
                     Carats = carats,
@@ -1372,6 +1468,23 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                     ImagePath = imgPath
                 });
             }
+
+            await Dia_CoreAPI.Utilities.MixPrintSizeHelper.ResolveMissingSizesAsync(
+                _sqlDataAccess,
+                companyId,
+                result.Items,
+                idx => idx < rowItemCodes.Count ? rowItemCodes[idx] : 0L,
+                it => it.Lotno ?? it.StockNo,
+                it => it.Size ?? it.SizeId,
+                it => !string.IsNullOrWhiteSpace(it.StockType) &&
+                      (string.Equals(it.StockType.Trim(), "Jewellery", StringComparison.OrdinalIgnoreCase)
+                       || string.Equals(it.StockType.Trim(), "Jewelry", StringComparison.OrdinalIgnoreCase)
+                       || string.Equals(it.StockType.Trim(), "Jew", StringComparison.OrdinalIgnoreCase)),
+                (it, size) =>
+                {
+                    it.Size = size;
+                    it.SizeId = size;
+                });
 
             if (result.FinalAmount <= 0 && result.Items.Count > 0)
             {
