@@ -585,7 +585,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                 AddressLine2 = header.AddressLine2,
                 AddressLine3 = header.AddressLine3,
                 CityCode = header.CityCode ?? header.City,
-                ZipCode = header.ZipCode ?? header.Zipcode ?? header.Zip,
+                ZipCode = header.ZipCode ?? header.Zip,
                 StateCode = header.StateCode ?? header.State,
                 ShipVia = header.ShipVia,
                 Tracking = header.Tracking,
@@ -717,6 +717,9 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                     ? dr.Status!.Trim()
                     : ComputeMemoLineStatus(isJewellery, dr.Carats, dr.Pcs, effectiveSpCts, effectiveRtnCts);
 
+                string? resolvedSize = MixPrintSizeHelper.FirstNonEmpty(
+                    dr.PSize, dr.Size, dr.SizeId, dr.PSieve, dr.SieveId);
+
                 result.Items.Add(new MixMemoOutPrintItemDto
                 {
                     StockNo = stockNo,
@@ -737,7 +740,8 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                     ShapeId = dr.PShape ?? dr.ShapeId,
                     ColorId = dr.PColor ?? dr.ColorId,
                     ClarityId = dr.PClarity ?? dr.ClarityId,
-                    SizeId = dr.PSize ?? dr.SizeId,
+                    Size = resolvedSize,
+                    SizeId = resolvedSize,
                     SieveId = dr.PSieve ?? dr.SieveId,
                     InvDescription = dr.InvDescription,
                     PropId = dr.PropId,
@@ -754,6 +758,11 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                     IssueCarats = dr.IssueCarats
                 });
             }
+
+            await PopulateMissingPrintSizesAsync(
+                result.Items,
+                rows.Select(r => r.ItemCode),
+                companyId);
 
             return result;
         }
@@ -932,6 +941,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                     curDriveSettings = imgRes.DriveSettings;
                 }
 
+                var curSize = StatusStr(dr, "PSize", "Size", "SizeId", "size", "sizeId", "PSieve", "Sieve", "SieveId", "sieve", "sieveId");
                 result.Items.Add(new MixMemoOutPrintItemDto
                 {
                     StockNo = stockNo,
@@ -955,7 +965,8 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                     ShapeId = StatusStr(dr, "PShape", "ShapeId", "shapeId"),
                     ColorId = StatusStr(dr, "PColor", "ColorId", "colorId"),
                     ClarityId = StatusStr(dr, "PClarity", "ClarityId", "clarityId"),
-                    SizeId = StatusStr(dr, "PSize", "SizeId", "sizeId"),
+                    Size = curSize,
+                    SizeId = curSize,
                     SieveId = StatusStr(dr, "PSieve", "SieveId", "sieveId"),
                     InvDescription = StatusStr(dr, "InvDescription", "invDescription"),
                     PropId = StatusStr(dr, "PropId", "propId"),
@@ -966,6 +977,11 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                     CertificateNo = StatusStr(dr, "CertificateNo", "certificateNo")
                 });
             }
+
+            await PopulateMissingPrintSizesAsync(
+                result.Items,
+                rows.Select(r => liveByTrnCode.TryGetValue((long)StatusInt((object)r, "TrnCode", "trnCode"), out var lv) ? lv.ItemCode : 0L),
+                companyId);
 
             return result;
         }
@@ -1146,7 +1162,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                     if (string.IsNullOrWhiteSpace(item.Shape)) item.Shape = spRow.PShape ?? spRow.ShapeId ?? spRow.Shape;
                     if (string.IsNullOrWhiteSpace(item.Color)) item.Color = spRow.PColor ?? spRow.ColorId ?? spRow.Color;
                     if (string.IsNullOrWhiteSpace(item.Clarity)) item.Clarity = spRow.PClarity ?? spRow.ClarityId ?? spRow.Clarity;
-                    if (string.IsNullOrWhiteSpace(item.Size)) item.Size = spRow.PSize ?? spRow.Size;
+                    if (string.IsNullOrWhiteSpace(item.Size)) item.Size = MixPrintSizeHelper.FirstNonEmpty(spRow.PSize, spRow.SizeId, spRow.Size);
                     if (string.IsNullOrWhiteSpace(item.Sieve)) item.Sieve = spRow.PSieve ?? spRow.SieveId ?? spRow.Sieve;
                     if (string.IsNullOrWhiteSpace(item.InvDescription)) item.InvDescription = spRow.InvDescription;
                 }
@@ -1205,8 +1221,9 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                 item.PClarity = item.Clarity;
                 item.ClarityId = item.Clarity;
 
-                item.Size ??= item.PSize;
+                item.Size ??= item.PSize ?? item.SizeId;
                 item.PSize = item.Size;
+                item.SizeId = item.Size;
 
                 item.Sieve ??= item.PSieve ?? item.SieveId;
                 item.PSieve = item.Sieve;
@@ -1340,7 +1357,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
                 if (string.IsNullOrWhiteSpace(result.StateCode))
                     result.StateCode = !string.IsNullOrWhiteSpace(accGrp.StateCode) ? accGrp.StateCode : accGrp.State;
                 if (string.IsNullOrWhiteSpace(result.ZipCode))
-                    result.ZipCode = !string.IsNullOrWhiteSpace(accGrp.ZipCode) ? accGrp.ZipCode : accGrp.Zipcode;
+                    result.ZipCode = accGrp.ZipCode;
             }
             catch
             {
@@ -1383,6 +1400,28 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
             public string? ImagePath { get; set; }
         }
 
+        /// <summary>Falls back to TabItemMaster.SizeId for print items whose transaction row omitted PSize/SizeId.</summary>
+        private async Task PopulateMissingPrintSizesAsync(
+            List<MixMemoOutPrintItemDto> printItems,
+            IEnumerable<long> rowItemCodes,
+            string companyId)
+        {
+            var codeList = rowItemCodes.ToList();
+            await MixPrintSizeHelper.ResolveMissingSizesAsync(
+                _sqlDataAccess,
+                companyId,
+                printItems,
+                idx => idx < codeList.Count ? codeList[idx] : 0L,
+                it => it.StockNo,
+                it => it.Size ?? it.SizeId,
+                it => MixJewelleryPrintHelper.IsJewelleryRow(it.StockType, it.GrossWeight, it.TotalDiamondCarat),
+                (it, size) =>
+                {
+                    it.Size = size;
+                    it.SizeId = size;
+                });
+        }
+
         private class PrintInvRow
         {
             public long InvCode { get; set; }
@@ -1401,7 +1440,6 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
             public string? CityCode { get; set; }
             public string? City { get; set; }
             public string? ZipCode { get; set; }
-            public string? Zipcode { get; set; }
             public string? Zip { get; set; }
             public string? StateCode { get; set; }
             public string? State { get; set; }
@@ -1443,6 +1481,7 @@ namespace Dia_CoreAPI.Repositories.Classes.Parcel.Parcel_Transaction
             public string? PColor { get; set; }
             public string? ClarityId { get; set; }
             public string? PClarity { get; set; }
+            public string? Size { get; set; }
             public string? SizeId { get; set; }
             public string? PSize { get; set; }
             public string? SieveId { get; set; }

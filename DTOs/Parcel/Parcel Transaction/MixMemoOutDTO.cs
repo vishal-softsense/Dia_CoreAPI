@@ -112,6 +112,7 @@ namespace Dia_CoreAPI.DTOs.Parcel.Parcel_Transaction
         public string? ShapeId { get; set; }
         public string? PShape { get; set; }
         public string? Size { get; set; }
+        public string? SizeId { get; set; }
         public string? PSize { get; set; }
         public string? Color { get; set; }
         public string? ColorId { get; set; }
@@ -173,6 +174,7 @@ namespace Dia_CoreAPI.DTOs.Parcel.Parcel_Transaction
         public string? ShapeId { get; set; }
         public string? ColorId { get; set; }
         public string? ClarityId { get; set; }
+        public string? Size { get; set; }
         public string? SizeId { get; set; }
         public string? SieveId { get; set; }
         public float SpCarats { get; set; }
@@ -212,6 +214,7 @@ namespace Dia_CoreAPI.DTOs.Parcel.Parcel_Transaction
         public string? ShapeId { get; set; }
         public string? ColorId { get; set; }
         public string? ClarityId { get; set; }
+        public string? Size { get; set; }
         public string? SizeId { get; set; }
         public string? SieveId { get; set; }
         public int editIndex { get; set; } = -1;
@@ -266,6 +269,7 @@ namespace Dia_CoreAPI.DTOs.Parcel.Parcel_Transaction
         public string? ShapeId { get; set; }
         public string? ColorId { get; set; }
         public string? ClarityId { get; set; }
+        public string? Size { get; set; }
         public string? SizeId { get; set; }
         public string? SieveId { get; set; }
         public string? InvDescription { get; set; }
@@ -344,7 +348,6 @@ namespace Dia_CoreAPI.DTOs.Parcel.Parcel_Transaction
         public string? City { get; set; }
         public string? StateCode { get; set; }
         public string? State { get; set; }
-        public string? Zipcode { get; set; }
         public string? ZipCode { get; set; }
     }
 }

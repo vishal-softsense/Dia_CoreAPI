@@ -131,6 +131,7 @@ namespace Dia_CoreAPI.DTOs.Parcel.Parcel_Transaction
         public string? Shape { get; set; }
         public string? ShapeId { get; set; }
         public string? Size { get; set; }
+        public string? SizeId { get; set; }
         public string? Color { get; set; }
         public string? ColorId { get; set; }
         public string? Clarity { get; set; }
@@ -412,6 +413,9 @@ namespace Dia_CoreAPI.DTOs.Parcel.Parcel_Transaction
         public string? StockNo { get; set; }
         public string? ItemName { get; set; }
         public string? Description { get; set; }
+        public string? Size { get; set; }
+        public string? SizeId { get; set; }
+        public string? SieveId { get; set; }
         public int Pcs { get; set; }
         public int Qty { get; set; }
         public double Carats { get; set; }
